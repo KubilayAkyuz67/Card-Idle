@@ -62,6 +62,8 @@ Projeye güvenmek zorunda değilsiniz; tüm kaynak kodlar `src/` klasöründedir
 
 ---
 
-## Lisans
+## Lisans ve Teşekkür
 
 Bu proje **MIT Lisansı** altında açık kaynaklıdır (`LICENSE`). Üçüncü parti bileşenler için `THIRD-PARTY-NOTICES.txt` dosyasına bakın.
+
+> **İlham Notu:** Kart kasma mantığı ve çalışma modları konusunda açık kaynaklı *Idle Master Extended* yaklaşımından ilham alınmıştır; bu projedeki tüm kaynak kodlar ve yerel QR/gizlilik modülleri sıfırdan yazılmıştır.
