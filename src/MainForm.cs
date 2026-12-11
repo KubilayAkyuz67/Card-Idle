@@ -324,6 +324,7 @@ namespace SteamHayaletKart
 
             var gridMenu = new ContextMenuStrip();
             gridMenu.Items.Add("⚡ Öncelikli Kas (Sıradaki Yap)", null, async (s, e) => await TogglePrioritySelectedAsync());
+            gridMenu.Items.Add("✅ Whitelist'e Ekle / Çıkar", null, async (s, e) => await ToggleWhitelistSelectedAsync());
             gridMenu.Items.Add("🌐 Steam Rozet Sayfasını Aç", null, (s, e) => OpenSelectedBadgePage());
             gridMenu.Items.Add(new ToolStripSeparator());
             gridMenu.Items.Add("🚫 Bu Oyunu Kasma (Kara Listeye Ekle)", null, async (s, e) => await AddSelectedToBlacklistAsync());
@@ -670,7 +671,7 @@ namespace SteamHayaletKart
                 dlg.BackColor = bgPanel;
                 dlg.ForeColor = fgText;
 
-                var lbl = new Label { Text = "Kartı bitmiş olsa bile saat kasmak istediğin AppID'yi ekle:", Location = new Point(14, 14), AutoSize = true };
+                var lbl = new Label { Text = "Yalnızca burada seçili AppID'ler çalıştırılır (Blacklist'in tersi):", Location = new Point(14, 14), AutoSize = true };
                 var txtId = new TextBox { Location = new Point(14, 40), Size = new Size(280, 26), BackColor = bgInput, ForeColor = fgText };
                 var btnAdd = CreateButton("Ekle", new Point(302, 38), new Size(110, 28), accentGreen);
 
@@ -726,6 +727,28 @@ namespace SteamHayaletKart
             }
             if (isFarming && config.IdleBehavior == 3)
                 await RefreshBadgesAndOrchestrateAsync();
+        }
+
+        private async Task ToggleWhitelistSelectedAsync()
+        {
+            if (gridGames.SelectedRows.Count == 0) return;
+            if (config.WhitelistAppIds == null) config.WhitelistAppIds = new List<int>();
+            foreach (DataGridViewRow row in gridGames.SelectedRows)
+            {
+                int id;
+                if (row.Cells["AppId"].Value != null && int.TryParse(row.Cells["AppId"].Value.ToString(), out id))
+                {
+                    if (config.WhitelistAppIds.Contains(id))
+                        config.WhitelistAppIds.Remove(id);
+                    else
+                        config.WhitelistAppIds.Add(id);
+                }
+            }
+            storage.SaveConfig(config);
+            UpdateWhitelistButtonLabel();
+            if (isFarming && config.IdleBehavior == 3)
+                await Task.Run(() => engine.ApplyOrchestration(config, games));
+            RenderGrid();
         }
 
         private async Task TogglePrioritySelectedAsync()
