@@ -253,7 +253,7 @@ namespace SteamHayaletKart
             btnBlacklistManage = CreateButton("📋 Kara Liste (0)", new Point(234, 8), new Size(130, 32), Color.FromArgb(62, 52, 82));
             btnBlacklistManage.Click += async (s, e) => await OpenBlacklistManagerDialogAsync();
 
-            btnWhitelist = CreateButton("⏱️ Saat Kasıcı (0)", new Point(371, 8), new Size(145, 32), Color.FromArgb(48, 82, 92));
+            btnWhitelist = CreateButton("⏱️ Whitelist (0)", new Point(371, 8), new Size(135, 32), Color.FromArgb(48, 82, 92));
             btnWhitelist.Click += async (s, e) => await OpenWhitelistDialogAsync();
 
             var btnMinimizeTray = CreateButton("Tepsiye Gizle", new Point(734, 8), new Size(120, 32), Color.FromArgb(42, 55, 70));
@@ -448,9 +448,8 @@ namespace SteamHayaletKart
         {
             if (btnWhitelist != null)
             {
-                bool en = string.Equals(config.Language, "en", StringComparison.OrdinalIgnoreCase);
                 int cnt = config.WhitelistAppIds != null ? config.WhitelistAppIds.Count : 0;
-                btnWhitelist.Text = (en ? "⏱️ Whitelist (" : "⏱️ Saat Kasıcı (") + cnt + ")";
+                btnWhitelist.Text = "⏱️ Whitelist (" + cnt + ")";
             }
         }
 
@@ -662,7 +661,7 @@ namespace SteamHayaletKart
         {
             using (var dlg = new Form())
             {
-                dlg.Text = "Saat Kasıcı (Whitelist AppID Listesi)";
+                dlg.Text = "Whitelist (AppID Listesi)";
                 dlg.Size = new Size(440, 360);
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -883,7 +882,7 @@ namespace SteamHayaletKart
                 };
                 var rbWhitelist = new RadioButton
                 {
-                    Text = "Whitelist Modu (Sadece 'Saat Kasıcı' listesindekileri çalıştır)",
+                    Text = "Whitelist Modu (Sadece Whitelist listesindekileri çalıştır)",
                     Checked = (config.IdleBehavior == 3),
                     Location = new Point(14, 96),
                     AutoSize = true,
