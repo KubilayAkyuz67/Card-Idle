@@ -31,7 +31,7 @@ Uygulama hiçbir zaman Steam kullanıcı adı, şifre, Steam Guard kodu veya kal
 > **Not — 24 Saatlik Süre (`401`):** Steam'in verdiği oturum anahtarı yaklaşık 24 saat geçerlidir. Süre dolduğunda uygulama sizi uyarır; üstten **`📱 QR Giriş`** ile 5 saniyede yenileyebilirsiniz.
 
 ### 2. Veriler Nereye ve Nasıl Kaydedilir?
-Hassas oturum çerezleriniz, öncelikli/saat kasıcı oyunlarınız ve gizli/kara liste oyun ID'leriniz **asla proje klasöründe düz metin olarak tutulmaz.**
+Hassas oturum çerezleriniz, öncelikli/whitelist oyunlarınız ve gizli/kara liste oyun ID'leriniz **asla proje klasöründe düz metin olarak tutulmaz.**
 - Tüm veriler yalnızca sizin Windows kullanıcınıza özel **`%LOCALAPPDATA%\SteamHayaletKart\`** klasöründe saklanır:
   - `vault.dpapi` — Oturum çerezi (`steamLoginSecure`, `sessionid`), korumalı özel oyun listesi ve kara liste.
   - `privacy_guard.dpapi` — Gece/Tekli modda geçici olarak özelden çıkarılan oyunların anlık takip kaydı.
