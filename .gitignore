@@ -1,0 +1,20 @@
+# Derlenmiş ikililer ve bağımlılıklar (telif / tedarik zinciri güvenliği için repoya eklenmez)
+*.exe
+*.dll
+*.pdb
+*.bak
+*.old
+*.tmp
+
+# Kullanıcı oturum verileri, şifreli kasalar ve yerel ayarlar
+*.dpapi
+config.json
+settings.json
+privacy_guard.json
+error.log
+
+# IDE / Build çıktıları
+bin/
+obj/
+.vs/
+*.user

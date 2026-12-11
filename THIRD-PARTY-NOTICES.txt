@@ -1,0 +1,15 @@
+THIRD-PARTY NOTICES
+
+Bu proje aşağıdaki açık kaynak kütüphaneleri kullanmaktadır (ikili dosyalar repoda tutulmaz, derleme öncesi edinilmelidir):
+
+1. HtmlAgilityPack
+   Lisans: MIT License
+   Kaynak: https://github.com/zzzprojects/html-agility-pack
+
+2. Steamworks.NET
+   Lisans: MIT License
+   Kaynak: https://github.com/rlabrecque/Steamworks.NET
+
+3. Steamworks SDK (steam_api.dll)
+   Telif Hakkı: Valve Corporation
+   Not: Valve'ın resmi Steamworks SDK dağıtımından temin edilmelidir; açık kaynak repoya dahil edilmez.
