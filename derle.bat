@@ -41,7 +41,7 @@ if %ERRORLEVEL% NEQ 0 (
     exit /b 1
 )
 
-echo [2/2] SteamKartIdle.exe (tek parca) derleniyor...
+echo [2/2] CardIdle.exe (tek parca) derleniyor...
 "%CSC%" /nologo /target:winexe /platform:anycpu /optimize+ ^
     /win32icon:"app.ico" /win32manifest:"src\app.manifest" ^
     /reference:"HtmlAgilityPack.dll" /reference:"System.Web.Extensions.dll" /reference:"System.Security.dll" ^
@@ -50,11 +50,11 @@ echo [2/2] SteamKartIdle.exe (tek parca) derleniyor...
     /resource:"Steamworks.NET.dll,Steamworks.NET.dll" ^
     /resource:"steam_api.dll,steam_api.dll" ^
     /resource:"app.ico,app.ico" ^
-    /out:"SteamKartIdle.exe" ^
+    /out:"CardIdle.exe" ^
     "src\QrEncoder.cs" "src\SteamClientService.cs" "src\IdleEngine.cs" "src\MainForm.cs"
 
 if %ERRORLEVEL% EQU 0 (
-    echo Derleme basarili: SteamKartIdle.exe
+    echo Derleme basarili: CardIdle.exe
 ) else (
     echo Derleme hatasi!
     pause

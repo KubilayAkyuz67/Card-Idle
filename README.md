@@ -1,9 +1,9 @@
-# Steam Kart İdle
+# CardIdle
 
 > ### 📥 Hemen İndir (Tek Dosya `.exe`)
-> Kod derlemeden doğrudan çalıştırmak için: **[SteamKartIdle.exe (v1.0.0) İndir](https://github.com/KubilayAkyuz67/steam-kart-idle/releases/latest)**
+> Kod derlemeden doğrudan çalıştırmak için: **[CardIdle.exe (v1.0.0) İndir](https://github.com/KubilayAkyuz67/card-idle/releases/latest)**
 
-**Steam Kart İdle**, Steam koleksiyon kartlarını otomatik düşüren; ayrıca isteyen kullanıcılar için **Steam Aile Paylaşımı (Steam Families) ve Özel Oyun Koruması** sunan, açık kaynaklı ve hafif bir Windows masaüstü aracıdır.
+**CardIdle**, Steam koleksiyon kartlarını otomatik düşüren; ayrıca isteyen kullanıcılar için **Steam Aile Paylaşımı (Steam Families) ve Özel Oyun Koruması** sunan, açık kaynaklı ve hafif bir Windows masaüstü aracıdır.
 
 ---
 
@@ -22,7 +22,7 @@
 
 ## Nasıl Kullanılır?
 
-1. Yukarıdaki bağlantıdan **`SteamKartIdle.exe`** dosyasını indirin (Steam'in bilgisayarınızda açık olması gerekir).
+1. Yukarıdaki bağlantıdan **`CardIdle.exe`** dosyasını indirin (Steam'in bilgisayarınızda açık olması gerekir).
 2. Sağ üstten **`📱 QR Giriş`** butonuna basıp telefondaki Steam uygulamasından onaylayın *(veya `Çerez` / `Oturum Çek` kullanın)*.
 3. **`▶ BAŞLAT`** butonuna basın.
 

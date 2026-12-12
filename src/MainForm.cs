@@ -104,7 +104,7 @@ namespace SteamHayaletKart
         private void InitializeUi()
         {
             string adminTag = IsRunningAsAdmin() ? " [Yönetici]" : "";
-            this.Text = "Steam Kart İdle" + adminTag;
+            this.Text = "CardIdle" + adminTag;
             this.Size = new Size(880, 680);
             this.MinimumSize = new Size(740, 540);
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -351,7 +351,7 @@ namespace SteamHayaletKart
             // Tray Icon
             trayIcon = new NotifyIcon
             {
-                Text = "Steam Kart İdle",
+                Text = "CardIdle",
                 Icon = this.Icon ?? SystemIcons.Shield,
                 Visible = true
             };
@@ -1552,7 +1552,7 @@ namespace SteamHayaletKart
         private void HideToTray()
         {
             this.Hide();
-            trayIcon.ShowBalloonTip(2000, "Steam Kart İdle", "Arka planda çalışıyor.", ToolTipIcon.Info);
+            trayIcon.ShowBalloonTip(2000, "CardIdle", "Arka planda çalışıyor.", ToolTipIcon.Info);
         }
 
         private void ShowFromTray()

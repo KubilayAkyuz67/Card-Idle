@@ -445,7 +445,7 @@ namespace SteamHayaletKart
 
         public static QrSessionInfo BeginQrLogin()
         {
-            string inputJson = "{\"device_friendly_name\":\"SteamKartIdle\",\"platform_type\":2}";
+            string inputJson = "{\"device_friendly_name\":\"CardIdle\",\"platform_type\":2}";
             string postBody = "input_json=" + Uri.EscapeDataString(inputJson);
             byte[] bodyBytes = Encoding.ASCII.GetBytes(postBody);
 
