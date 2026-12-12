@@ -51,4 +51,4 @@ Tüm kaynak kodlar `src/` klasöründe açıktır. Gerekli üçüncü parti bağ
 
 Bu proje **MIT Lisansı** altında açık kaynaklıdır (`LICENSE`).
 
-> **İlham Notu:** Kart kasma mantığı ve çalışma modları konusunda açık kaynaklı *Idle Master Extended* yaklaşımından ilham alınmıştır; tüm kaynak kodlar sıfırdan yazılmıştır.
+> **İlham Notu:** Kart kasma mantığı ve çalışma modları konusunda açık kaynaklı [Idle Master Extended](https://github.com/JonasNilson/idle_master_extended) projesinin yaklaşımından ilham alınmıştır; tüm kaynak kodlar sıfırdan yazılmıştır.
