@@ -21,6 +21,18 @@ if not exist "HtmlAgilityPack.dll" (
     exit /b 1
 )
 
+if not exist "steam_api.dll" (
+    echo HATA: steam_api.dll ^(32-bit x86^) bulunamadi. Lutfen THIRD-PARTY-NOTICES.txt dosyasina bakin.
+    pause
+    exit /b 1
+)
+
+if not exist "app.ico" (
+    echo HATA: app.ico bulunamadi.
+    pause
+    exit /b 1
+)
+
 echo [1/2] steam-idle.exe derleniyor...
 "%CSC%" /nologo /target:winexe /platform:x86 /optimize+ /reference:"Steamworks.NET.dll" /out:"steam-idle.exe" "src\SteamIdleWorker.cs"
 if %ERRORLEVEL% NEQ 0 (

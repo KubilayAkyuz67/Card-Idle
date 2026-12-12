@@ -144,6 +144,8 @@ namespace SteamHayaletKart
         {
             // OneDrive sızıntısını önlemek için tüm oturum, AppID ve gizlilik kayıtları yalnızca yerel AppData\Local altında DPAPI şifreli tutulur!
             localSecureDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SteamHayaletKart");
+            if (Directory.Exists(localSecureDir) && (File.GetAttributes(localSecureDir) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("Güvenlik engeli: Veri klasörü ReparsePoint/Junction olamaz.");
             if (!Directory.Exists(localSecureDir))
                 Directory.CreateDirectory(localSecureDir);
 
@@ -151,16 +153,6 @@ namespace SteamHayaletKart
             vaultPath = Path.Combine(localSecureDir, "vault.dpapi");
             guardPath = Path.Combine(localSecureDir, "privacy_guard.dpapi");
             serializer = new JavaScriptSerializer { MaxJsonLength = 10 * 1024 * 1024 };
-
-            // Eski OneDrive klasöründe düz metin kalıntı varsa temizle
-            try
-            {
-                string legacyCfg = Path.Combine(appDirectory, "config.json");
-                if (File.Exists(legacyCfg)) File.Delete(legacyCfg);
-                string legacyGuard = Path.Combine(appDirectory, "privacy_guard.json");
-                if (File.Exists(legacyGuard)) File.Delete(legacyGuard);
-            }
-            catch { }
         }
 
         private void WriteEncrypted(string path, string plainJson)
@@ -172,7 +164,7 @@ namespace SteamHayaletKart
                 string tmp = path + ".tmp";
                 File.WriteAllBytes(tmp, enc);
                 if (File.Exists(path))
-                    File.Replace(tmp, path, path + ".bak", true);
+                    File.Replace(tmp, path, null, true);
                 else
                     File.Move(tmp, path);
             }
@@ -555,7 +547,7 @@ namespace SteamHayaletKart
             }
             catch (Exception ex)
             {
-                errorMsg = ex.Message;
+                errorMsg = SanitizeErrorMessage(ex.Message);
                 return false;
             }
         }

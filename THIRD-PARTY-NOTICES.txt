@@ -10,6 +10,6 @@ Bu proje aşağıdaki açık kaynak kütüphaneleri kullanmaktadır (ikili dosya
    Lisans: MIT License
    Kaynak: https://github.com/rlabrecque/Steamworks.NET
 
-3. Steamworks SDK (steam_api.dll)
+3. Steamworks SDK (steam_api.dll - 32-bit / x86)
    Telif Hakkı: Valve Corporation
-   Not: Valve'ın resmi Steamworks SDK dağıtımından temin edilmelidir; açık kaynak repoya dahil edilmez.
+   Not: Valve'ın resmi Steamworks SDK dağıtımından (redistributable_bin/steam_api.dll, x86) temin edilmelidir; açık kaynak repoya dahil edilmez.

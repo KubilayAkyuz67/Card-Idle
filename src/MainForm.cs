@@ -622,33 +622,43 @@ namespace SteamHayaletKart
                 {
                     if (qrSession == null || closed) return;
                     pollTimer.Stop();
-                    string sls = "", newUrl = "", err = "";
-                    bool loggedIn = await Task.Run(() => SteamClientService.PollQrLogin(qrSession, out sls, out newUrl, out err));
-                    if (closed) return;
+                    try
+                    {
+                        string sls = "", newUrl = "", err = "";
+                        bool loggedIn = await Task.Run(() => SteamClientService.PollQrLogin(qrSession, out sls, out newUrl, out err));
+                        if (closed) return;
 
-                    if (loggedIn && !string.IsNullOrEmpty(sls))
-                    {
-                        config.SteamLoginSecure = sls;
-                        if (string.IsNullOrEmpty(config.SessionId))
-                            config.SessionId = SteamClientService.GenerateRandomSessionId();
-                        string sid64 = SteamClientService.ExtractSteamId64(sls);
-                        config.ProfileUrl = "https://steamcommunity.com/profiles/" + sid64;
-                        storage.SaveConfig(config);
-                        UpdateAuthLabel();
-                        AppendLogSafe("QR ile Steam girişi başarılı! (SteamID: " + sid64 + ")");
-                        dlg.DialogResult = DialogResult.OK;
-                        dlg.Close();
-                        return;
+                        if (loggedIn && !string.IsNullOrEmpty(sls))
+                        {
+                            config.SteamLoginSecure = sls;
+                            if (string.IsNullOrEmpty(config.SessionId))
+                                config.SessionId = SteamClientService.GenerateRandomSessionId();
+                            string sid64 = SteamClientService.ExtractSteamId64(sls);
+                            config.ProfileUrl = "https://steamcommunity.com/profiles/" + sid64;
+                            storage.SaveConfig(config);
+                            UpdateAuthLabel();
+                            AppendLogSafe("QR ile Steam girişi başarılı! (SteamID: " + sid64 + ")");
+                            dlg.DialogResult = DialogResult.OK;
+                            dlg.Close();
+                            return;
+                        }
+                        if (!string.IsNullOrEmpty(err))
+                        {
+                            lblStatus.Text = "Hata: " + SteamClientService.SanitizeErrorMessage(err);
+                            return; // Kalıcı hata durumunda sonsuz polling yapma
+                        }
+                        if (!string.IsNullOrEmpty(newUrl))
+                        {
+                            var oldImg = picQr.Image;
+                            picQr.Image = SimpleQrEncoder.GenerateBitmap(newUrl, 6, 3);
+                            if (oldImg != null) oldImg.Dispose();
+                        }
+                        pollTimer.Start();
                     }
-                    if (!string.IsNullOrEmpty(err))
+                    catch (Exception ex)
                     {
-                        lblStatus.Text = "Hata: " + err;
+                        if (!closed) lblStatus.Text = "QR hata: " + SteamClientService.SanitizeErrorMessage(ex.Message);
                     }
-                    if (!string.IsNullOrEmpty(newUrl))
-                    {
-                        picQr.Image = SimpleQrEncoder.GenerateBitmap(newUrl, 6, 3);
-                    }
-                    pollTimer.Start();
                 };
 
                 if (dlg.ShowDialog(this) == DialogResult.OK)
@@ -660,6 +670,8 @@ namespace SteamHayaletKart
 
         private async Task OpenWhitelistDialogAsync()
         {
+            if (config.WhitelistAppIds == null)
+                config.WhitelistAppIds = new List<int>();
             using (var dlg = new Form())
             {
                 dlg.Text = "Whitelist (AppID Listesi)";
@@ -1127,7 +1139,7 @@ namespace SteamHayaletKart
 
                 if (isFarming)
                 {
-                    if (games.Count == 0)
+                    if (games.Count == 0 && config.IdleBehavior != 3)
                     {
                         AppendLogSafe("Tebrikler! Düşürülecek kart kalmadı.");
                         bool shouldShutdown = config.ShutdownWhenDone;
@@ -1266,7 +1278,7 @@ namespace SteamHayaletKart
                 string err;
                 if (SteamClientService.SetAppsPrivacy(config.SteamLoginSecure, allToHide, true, out err))
                 {
-                    storage.SaveGuard(new int[0]);
+                    engine.ClearExposedState();
                     foreach (var g in games.Where(x => allToHide.Contains(x.AppId)))
                     {
                         g.IsCurrentlyPrivate = true;
@@ -1596,21 +1608,27 @@ namespace SteamHayaletKart
             if (resNames == null || resNames.Length == 0) return;
 
             string runtimeDir = GetRuntimeDir();
+            string appDataAppDir = Path.GetDirectoryName(runtimeDir);
+            if (Directory.Exists(appDataAppDir) && (File.GetAttributes(appDataAppDir) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("Güvenlik engeli: SteamHayaletKart dizini bir ReparsePoint/Junction olamaz.");
             if (!Directory.Exists(runtimeDir))
                 Directory.CreateDirectory(runtimeDir);
+            if ((File.GetAttributes(runtimeDir) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("Güvenlik engeli: runtime dizini bir ReparsePoint/Junction olamaz.");
 
             foreach (string resName in resNames)
             {
                 string safeName = Path.GetFileName(resName);
                 if (string.IsNullOrEmpty(safeName)) continue;
-                // Saf .NET DLL'leri diske yazılmadan doğrudan bellekten yüklenir (DLL hijacking koruması)
-                if (string.Equals(safeName, "HtmlAgilityPack.dll", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(safeName, "Steamworks.NET.dll", StringComparison.OrdinalIgnoreCase))
+                // Yalnızca HtmlAgilityPack.dll bellekten yüklenir (Steamworks.NET.dll harici steam-idle.exe süreci için runtime'a çıkarılır ve SHA-256 ile doğrulanır)
+                if (string.Equals(safeName, "HtmlAgilityPack.dll", StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 string targetPath = Path.GetFullPath(Path.Combine(runtimeDir, safeName));
                 string rootPrefix = Path.GetFullPath(runtimeDir) + Path.DirectorySeparatorChar;
                 if (!targetPath.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+                if (File.Exists(targetPath) && (File.GetAttributes(targetPath) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException("Güvenlik engeli: Hedef dosya bir ReparsePoint/Symlink olamaz: " + safeName);
 
                 using (var stream = asm.GetManifestResourceStream(resName))
                 {
@@ -1630,6 +1648,15 @@ namespace SteamHayaletKart
                     }
                     if (needWrite)
                     {
+                        if (string.Equals(safeName, "steam-idle.exe", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(safeName, "steam_api.dll", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(safeName, "Steamworks.NET.dll", StringComparison.OrdinalIgnoreCase))
+                        {
+                            foreach (var p in Process.GetProcessesByName("steam-idle"))
+                            {
+                                try { p.Kill(); p.WaitForExit(1500); } catch { }
+                            }
+                        }
                         if (File.Exists(targetPath))
                         {
                             File.SetAttributes(targetPath, FileAttributes.Normal);

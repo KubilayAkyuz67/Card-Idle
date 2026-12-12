@@ -49,6 +49,15 @@ namespace SteamHayaletKart
             }
         }
 
+        public void ClearExposedState()
+        {
+            lock (procLock)
+            {
+                temporarilyExposedApps.Clear();
+                storage.SaveGuard(temporarilyExposedApps);
+            }
+        }
+
         public List<int> GetRunningAppIds()
         {
             lock (procLock)
@@ -150,15 +159,28 @@ namespace SteamHayaletKart
                     return false;
                 }
 
-                if (!VerifyRuntimeFileIntegrity("steam-idle.exe", workerExePath) ||
-                    !VerifyRuntimeFileIntegrity("steam_api.dll", Path.Combine(baseDir, "steam_api.dll")))
+                // B2 (CWE-59): ReparsePoint / Junction kontrolü
+                string parentDir = Path.GetDirectoryName(baseDir);
+                if ((Directory.Exists(parentDir) && (File.GetAttributes(parentDir) & FileAttributes.ReparsePoint) != 0) ||
+                    (Directory.Exists(baseDir) && (File.GetAttributes(baseDir) & FileAttributes.ReparsePoint) != 0))
                 {
-                    Log("GÜVENLİK ENGELİ: Çalışma zamanı ikili bütünlük doğrulaması başarısız! Başlatma durduruldu.");
+                    Log("GÜVENLİK ENGELİ: Runtime dizininde ReparsePoint/Junction tespit edildi!");
                     return false;
                 }
 
+                // B1 (CWE-367 TOCTOU): Tüm dosyaları FileShare.Read (yazmaya kapalı kilit) ile açıp
+                // SHA-256 doğrulamasını kilit altındayken yap ve Process.Start tamamlanana kadar kilidi bırakma!
+                FileStream lockWorker = null, lockApi = null, lockNet = null;
                 try
                 {
+                    if (!VerifyAndLockRuntimeFile("steam-idle.exe", workerExePath, out lockWorker) ||
+                        !VerifyAndLockRuntimeFile("steam_api.dll", Path.Combine(baseDir, "steam_api.dll"), out lockApi) ||
+                        !VerifyAndLockRuntimeFile("Steamworks.NET.dll", Path.Combine(baseDir, "Steamworks.NET.dll"), out lockNet))
+                    {
+                        Log("GÜVENLİK ENGELİ: Çalışma zamanı ikili bütünlük doğrulaması başarısız! Başlatma durduruldu.");
+                        return false;
+                    }
+
                     var psi = new ProcessStartInfo
                     {
                         FileName = workerExePath,
@@ -180,15 +202,24 @@ namespace SteamHayaletKart
                 {
                     Log("Başlatma hatası (" + gameName + "): " + ex.Message);
                 }
+                finally
+                {
+                    if (lockWorker != null) lockWorker.Dispose();
+                    if (lockApi != null) lockApi.Dispose();
+                    if (lockNet != null) lockNet.Dispose();
+                }
                 return false;
             }
         }
 
-        private static bool VerifyRuntimeFileIntegrity(string resourceName, string diskPath)
+        private static bool VerifyAndLockRuntimeFile(string resourceName, string diskPath, out FileStream lockedStream)
         {
+            lockedStream = null;
             try
             {
                 if (!File.Exists(diskPath)) return false;
+                if ((File.GetAttributes(diskPath) & FileAttributes.ReparsePoint) != 0) return false;
+
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
                 using (var stream = asm.GetManifestResourceStream(resourceName))
                 {
@@ -196,17 +227,36 @@ namespace SteamHayaletKart
                     using (var sha = System.Security.Cryptography.SHA256.Create())
                     {
                         byte[] embHash = sha.ComputeHash(stream);
-                        using (var fs = File.OpenRead(diskPath))
+                        // FileShare.Read: Başka süreçler okuyabilir (Process.Start dahil) ama HİÇ KİMSE yazamaz/değiştiremez/silemez!
+                        var fs = new FileStream(diskPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        byte[] diskHash = sha.ComputeHash(fs);
+                        if (StructuralComparisonsEqual(embHash, diskHash))
                         {
-                            byte[] diskHash = sha.ComputeHash(fs);
-                            return StructuralComparisonsEqual(embHash, diskHash);
+                            lockedStream = fs;
+                            return true;
                         }
+                        fs.Dispose();
+                        return false;
                     }
                 }
             }
             catch
             {
+                if (lockedStream != null) { lockedStream.Dispose(); lockedStream = null; }
                 return false;
+            }
+        }
+
+        private static bool VerifyRuntimeFileIntegrity(string resourceName, string diskPath)
+        {
+            FileStream fs = null;
+            try
+            {
+                return VerifyAndLockRuntimeFile(resourceName, diskPath, out fs);
+            }
+            finally
+            {
+                if (fs != null) fs.Dispose();
             }
         }
 
@@ -284,6 +334,11 @@ namespace SteamHayaletKart
             }
             else
             {
+                lock (procLock)
+                {
+                    temporarilyExposedApps.Remove(game.AppId);
+                    storage.SaveGuard(temporarilyExposedApps);
+                }
                 Log("Özelden çıkarma hatası (" + game.Name + "): " + err);
                 return false;
             }
@@ -384,9 +439,15 @@ namespace SteamHayaletKart
         {
             int maxParallel = Math.Max(1, cfg.MaxParallelIdle);
 
-            // Whitelist (Sadece Saat Kasıcı) modu aktifse: rozet/kart hakkına bakmadan WhitelistAppIds çalıştır
+            // Whitelist (Sadece Saat Kasıcı) modu aktifse: önce geçici açık kalmış özel oyunları gizle, sonra WhitelistAppIds çalıştır
             if (cfg.IdleBehavior == 3)
             {
+                foreach (int expId in GetExposedAppIds())
+                {
+                    var gObj = games.FirstOrDefault(x => x.AppId == expId);
+                    StopGameProcess(expId, gObj != null ? gObj.Name : null);
+                    ReprivateGame(cfg, expId, gObj != null ? gObj.Name : null);
+                }
                 var wlSet = new HashSet<int>((cfg.WhitelistAppIds ?? new List<int>()).Take(maxParallel));
                 foreach (int runId in GetRunningAppIds())
                 {
@@ -554,17 +615,25 @@ namespace SteamHayaletKart
                     }
                 }
 
+                bool exposedOk = true;
                 if (target.IsCurrentlyPrivate)
                 {
-                    TemporarilyExposeGame(cfg, target);
+                    exposedOk = TemporarilyExposeGame(cfg, target);
                 }
                 else
                 {
                     target.IsTemporarilyExposed = true;
                 }
 
-                desiredRunning.Add(target.AppId);
-                target.StatusText = "Gizli Mod: Kart Düşürülüyor";
+                if (exposedOk)
+                {
+                    desiredRunning.Add(target.AppId);
+                    target.StatusText = "Gizli Mod: Kart Düşürülüyor";
+                }
+                else
+                {
+                    target.StatusText = "Özelden Çıkarma Başarısız (Gizli Kaldı)";
+                }
             }
 
             // C) Normal (Açık) oyunları çalıştır

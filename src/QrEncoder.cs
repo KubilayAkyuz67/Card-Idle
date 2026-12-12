@@ -44,6 +44,8 @@ namespace SteamHayaletKart
 
         private static bool[,] EncodeMatrix(string text)
         {
+            if (string.IsNullOrEmpty(text))
+                throw new ArgumentException("QR metni boş olamaz.");
             byte[] dataBytes = Encoding.UTF8.GetBytes(text);
             int version = 1;
             int[] dataCaps = { 0, 17, 32, 53, 78, 106 }; // Byte mode usable chars for v1..v5 (1-block Level L)
