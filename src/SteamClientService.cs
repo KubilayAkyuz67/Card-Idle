@@ -470,12 +470,14 @@ namespace SteamHayaletKart
                 if (root == null || !root.TryGetValue("response", out respObj) || !(respObj is Dictionary<string, object>))
                     throw new InvalidOperationException("Geçersiz Steam QR yanıtı.");
                 var r = (Dictionary<string, object>)respObj;
-                object cidObj, ridObj, urlObj, intObj;
-                if (!r.TryGetValue("client_id", out cidObj) || !r.TryGetValue("request_id", out ridObj) || !r.TryGetValue("challenge_url", out urlObj))
+                object ridObj, urlObj, intObj;
+                // JavaScriptSerializer 53-bit üstü uint64 sayıları double'a çevirip son haneleri bozabileceği için client_id ham JSON'dan Regex ile okunur!
+                var cidMatch = Regex.Match(json, @"""client_id""\s*:\s*""?(\d+)""?");
+                if (!cidMatch.Success || !r.TryGetValue("request_id", out ridObj) || !r.TryGetValue("challenge_url", out urlObj))
                     throw new InvalidOperationException("Eksik QR oturum alanı.");
                 return new QrSessionInfo
                 {
-                    ClientId = Convert.ToString(cidObj),
+                    ClientId = cidMatch.Groups[1].Value,
                     RequestId = Convert.ToString(ridObj),
                     ChallengeUrl = Convert.ToString(urlObj),
                     IntervalSeconds = r.TryGetValue("interval", out intObj) ? Convert.ToInt32(intObj) : 5
@@ -497,11 +499,8 @@ namespace SteamHayaletKart
                     return false;
                 }
                 var ser = new JavaScriptSerializer();
-                string inputJson = ser.Serialize(new Dictionary<string, object>
-                {
-                    { "client_id", cidNum },
-                    { "request_id", session.RequestId }
-                });
+                string reqIdJson = ser.Serialize(session.RequestId);
+                string inputJson = "{\"client_id\":" + cidNum.ToString(CultureInfo.InvariantCulture) + ",\"request_id\":" + reqIdJson + "}";
                 string postBody = "input_json=" + Uri.EscapeDataString(inputJson);
                 byte[] bodyBytes = Encoding.ASCII.GetBytes(postBody);
 
@@ -526,15 +525,33 @@ namespace SteamHayaletKart
                         return false;
                     var r = (Dictionary<string, object>)respObj;
 
-                    object ncuObj, nciObj, atObj;
+                    object ncuObj, atObj, rtObj;
                     if (r.TryGetValue("new_challenge_url", out ncuObj) && ncuObj != null)
                         newChallengeUrl = Convert.ToString(ncuObj);
-                    if (r.TryGetValue("new_client_id", out nciObj) && nciObj != null)
-                        session.ClientId = Convert.ToString(nciObj);
+                    var nciMatch = Regex.Match(json, @"""new_client_id""\s*:\s*""?(\d+)""?");
+                    if (nciMatch.Success)
+                        session.ClientId = nciMatch.Groups[1].Value;
 
-                    if (r.TryGetValue("access_token", out atObj) && atObj != null && !string.IsNullOrEmpty(Convert.ToString(atObj)))
+                    string accessToken = (r.TryGetValue("access_token", out atObj) && atObj != null) ? Convert.ToString(atObj) : "";
+                    string refreshToken = (r.TryGetValue("refresh_token", out rtObj) && rtObj != null) ? Convert.ToString(rtObj) : "";
+
+                    if (string.IsNullOrEmpty(accessToken) && !string.IsNullOrEmpty(refreshToken))
                     {
-                        string accessToken = Convert.ToString(atObj);
+                        string sidFromRt = ExtractSteamIdFromJwt(refreshToken);
+                        if (!string.IsNullOrEmpty(sidFromRt))
+                        {
+                            string exErr;
+                            accessToken = ExchangeRefreshTokenForAccessToken(refreshToken, sidFromRt, out exErr);
+                            if (string.IsNullOrEmpty(accessToken) && !string.IsNullOrEmpty(exErr))
+                            {
+                                errorMsg = "Token değişim hatası: " + SanitizeErrorMessage(exErr);
+                                return false;
+                            }
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(accessToken))
+                    {
                         string steamId64 = ExtractSteamIdFromJwt(accessToken);
                         if (!string.IsNullOrEmpty(steamId64))
                         {
@@ -550,6 +567,53 @@ namespace SteamHayaletKart
                 errorMsg = SanitizeErrorMessage(ex.Message);
                 return false;
             }
+        }
+
+        private static string ExchangeRefreshTokenForAccessToken(string refreshToken, string steamId64, out string err)
+        {
+            err = "";
+            try
+            {
+                ulong sid;
+                if (!ulong.TryParse(steamId64, out sid)) { err = "Geçersiz SteamID"; return ""; }
+                var ser = new JavaScriptSerializer();
+                string inputJson = ser.Serialize(new Dictionary<string, object>
+                {
+                    { "refresh_token", refreshToken },
+                    { "steamid", sid },
+                    { "renewal_type", 1 }
+                });
+                string postBody = "input_json=" + Uri.EscapeDataString(inputJson);
+                byte[] bodyBytes = Encoding.ASCII.GetBytes(postBody);
+
+                var req = (HttpWebRequest)WebRequest.Create("https://api.steampowered.com/IAuthenticationService/GenerateAccessTokenForApp/v1/");
+                req.Method = "POST";
+                req.ContentType = "application/x-www-form-urlencoded";
+                req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
+                req.AllowAutoRedirect = false;
+                req.ContentLength = bodyBytes.Length;
+                req.Timeout = 15000;
+                req.ReadWriteTimeout = 15000;
+
+                using (var rs = req.GetRequestStream())
+                    rs.Write(bodyBytes, 0, bodyBytes.Length);
+
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                {
+                    string json = ReadResponseLimited(resp, 1024 * 1024);
+                    var root = ser.Deserialize<Dictionary<string, object>>(json);
+                    object respObj, atObj;
+                    if (root != null && root.TryGetValue("response", out respObj) && respObj is Dictionary<string, object>)
+                    {
+                        var r = (Dictionary<string, object>)respObj;
+                        if (r.TryGetValue("access_token", out atObj) && atObj != null)
+                            return Convert.ToString(atObj);
+                    }
+                    err = "X-eresult=" + (resp.Headers["X-eresult"] ?? "");
+                }
+            }
+            catch (Exception ex) { err = ex.Message; }
+            return "";
         }
 
         private static string ExtractSteamIdFromJwt(string jwt)

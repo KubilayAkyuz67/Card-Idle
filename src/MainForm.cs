@@ -417,11 +417,17 @@ namespace SteamHayaletKart
             bool en = string.Equals(config.Language, "en", StringComparison.OrdinalIgnoreCase);
             btnStartStop.Text = isFarming ? (en ? "⏹ STOP" : "⏹ DURDUR") : (en ? "▶ START" : "▶ BAŞLAT");
             btnRefreshMain.Text = en ? "🔄 Refresh" : "🔄 Yenile";
+            btnQuickPanic.Text = en ? "🚨 Panic Hide" : "🚨 Acil Gizle";
             btnSettings.Text = en ? "⚙️ Settings" : "⚙️ Ayarlar";
             btnCookieSettings.Text = en ? "Cookie" : "Çerez";
             btnImportIdleMaster.Text = en ? "Import IME" : "Oturum Çek";
             btnQrLogin.Text = en ? "📱 QR Login" : "📱 QR Giriş";
             btnBlacklistAdd.Text = en ? "🚫 Blacklist Game" : "🚫 Bu Oyunu Kasma (Blacklist)";
+            if (gridGames.Columns["Name"] != null) gridGames.Columns["Name"].HeaderText = en ? "Game Name" : "Oyun Adı";
+            if (gridGames.Columns["Privacy"] != null) gridGames.Columns["Privacy"].HeaderText = en ? "Privacy" : "Gizlilik";
+            if (gridGames.Columns["Hours"] != null) gridGames.Columns["Hours"].HeaderText = en ? "Hours" : "Saat";
+            if (gridGames.Columns["Cards"] != null) gridGames.Columns["Cards"].HeaderText = en ? "Cards Left" : "Kalan Kart";
+            if (gridGames.Columns["Status"] != null) gridGames.Columns["Status"].HeaderText = en ? "Status" : "Durum";
             UpdateBlacklistButtonLabel();
             UpdateWhitelistButtonLabel();
         }
@@ -530,8 +536,25 @@ namespace SteamHayaletKart
                 var l3 = new Label { Text = "Profil URL (opsiyonel):", Location = new Point(16, 100), AutoSize = true };
                 var t3 = new TextBox { Text = config.ProfileUrl, Location = new Point(145, 97), Size = new Size(365, 26), BackColor = bgInput, ForeColor = fgText };
 
+                var btnLogout = CreateButton("Oturumu Kapat", new Point(16, 148), new Size(135, 34), accentRed);
                 var btnSave = CreateButton("Kaydet", new Point(315, 148), new Size(92, 34), accentGreen);
                 var btnCancel = CreateButton("İptal", new Point(418, 148), new Size(92, 34), Color.FromArgb(65, 75, 88));
+
+                btnLogout.Click += async (s, e) =>
+                {
+                    if (isFarming) await StopFarmingInternalAsync();
+                    config.SteamLoginSecure = "";
+                    config.SessionId = "";
+                    config.ProfileUrl = "";
+                    storage.SaveConfig(config);
+                    games.Clear();
+                    sessionInitialCards = -1;
+                    sessionDroppedCards = 0;
+                    UpdateAuthLabel();
+                    RenderGrid();
+                    AppendLogSafe("Oturum kapatıldı ve yerel oturum bilgileri temizlendi.");
+                    dlg.Close();
+                };
 
                 btnSave.Click += (s, e) =>
                 {
@@ -545,7 +568,7 @@ namespace SteamHayaletKart
                 };
                 btnCancel.Click += (s, e) => dlg.Close();
 
-                dlg.Controls.AddRange(new Control[] { l1, t1, l2, t2, l3, t3, btnSave, btnCancel });
+                dlg.Controls.AddRange(new Control[] { l1, t1, l2, t2, l3, t3, btnLogout, btnSave, btnCancel });
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                 {
                     var _ = RefreshBadgesAndOrchestrateAsync();
@@ -598,7 +621,7 @@ namespace SteamHayaletKart
                 dlg.Controls.AddRange(new Control[] { lblTop, picQr, lblStatus, btnCancel });
 
                 SteamClientService.QrSessionInfo qrSession = null;
-                var pollTimer = new Timer { Interval = 4500 };
+                var pollTimer = new Timer { Interval = 1500 };
                 bool closed = false;
                 dlg.FormClosing += (s, e) => { closed = true; pollTimer.Stop(); pollTimer.Dispose(); };
 
@@ -890,7 +913,7 @@ namespace SteamHayaletKart
 
                 var rbFast = new RadioButton
                 {
-                    Text = "Hızlı Mod (2 saate kadar eş zamanlı, sonra tek tek)",
+                    Text = "Hızlı Mod (2 saate kadar toplu, 2 saat üstü kart düşürür)",
                     Checked = (config.IdleBehavior == 0),
                     Location = new Point(14, 24),
                     AutoSize = true,
@@ -987,7 +1010,7 @@ namespace SteamHayaletKart
 
                 var chkNightExpose = new CheckBox
                 {
-                    Text = "Gece saatlerinde tek tek açıp kart düşür (bitince geri gizler)",
+                    Text = "Gece saatlerinde açıp kart düşür (bitince geri gizler)",
                     Checked = (config.Mode != 1),
                     Location = new Point(14, 50),
                     AutoSize = true,

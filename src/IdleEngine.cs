@@ -595,16 +595,19 @@ namespace SteamHayaletKart
                 g.StatusText = string.Format("Gizli Baraj ({0:0.0}/{1:0.0} sa)", g.HoursPlayed, cfg.TargetHiddenHours);
             }
 
-            // B) Gece penceresindeysek (ve Tam Gizli modda değilsek) barajı geçmiş ÖZEL oyunlardan
-            //    aynı anda SADECE 1 TANESİNİ geçici açıp kart düşür
+            // B) Gece penceresindeysek (ve Tam Gizli modda değilsek) barajı geçmiş ÖZEL oyunları çalıştır:
+            //    Tekli Mod (IdleBehavior == 1) ise aynı anda 1 tane; Hızlı Mod (0) veya Eş Zamanlı (2) ise hepsini paralel aç!
             var readyProtected = SortCandidates(games.Where(g => isEligible(g) && g.IsProtectedPrivate && g.HoursPlayed >= cfg.TargetHiddenHours), cfg)
                                       .OrderByDescending(g => GetExposedAppIds().Contains(g.AppId))
                                       .ToList();
 
             if (allowExposingProtected && readyProtected.Count > 0)
             {
-                var target = readyProtected[0];
-                foreach (int otherExp in GetExposedAppIds().Where(id => id != target.AppId))
+                int exposeLimit = (cfg.IdleBehavior == 1) ? 1 : Math.Max(1, maxParallel - desiredRunning.Count);
+                var targets = readyProtected.Take(exposeLimit).ToList();
+                var targetSet = new HashSet<int>(targets.Select(t => t.AppId));
+
+                foreach (int otherExp in GetExposedAppIds().Where(id => !targetSet.Contains(id)))
                 {
                     var og = games.FirstOrDefault(x => x.AppId == otherExp);
                     StopGameProcess(otherExp);
@@ -615,36 +618,35 @@ namespace SteamHayaletKart
                     }
                 }
 
-                bool exposedOk = true;
-                if (target.IsCurrentlyPrivate)
+                foreach (var target in targets)
                 {
-                    exposedOk = TemporarilyExposeGame(cfg, target);
-                }
-                else
-                {
-                    target.IsTemporarilyExposed = true;
-                }
+                    bool exposedOk = true;
+                    if (target.IsCurrentlyPrivate)
+                        exposedOk = TemporarilyExposeGame(cfg, target);
+                    else
+                        target.IsTemporarilyExposed = true;
 
-                if (exposedOk)
-                {
-                    desiredRunning.Add(target.AppId);
-                    target.StatusText = "Gizli Mod: Kart Düşürülüyor";
-                }
-                else
-                {
-                    target.StatusText = "Özelden Çıkarma Başarısız (Gizli Kaldı)";
+                    if (exposedOk)
+                    {
+                        desiredRunning.Add(target.AppId);
+                        target.StatusText = "Gizli Mod: Kart Düşürülüyor";
+                    }
+                    else
+                    {
+                        target.StatusText = "Özelden Çıkarma Başarısız (Gizli Kaldı)";
+                    }
                 }
             }
 
             // C) Normal (Açık) oyunları çalıştır
             var publicGames = SortCandidates(games.Where(g => isEligible(g) && !g.IsProtectedPrivate && !g.IsCurrentlyPrivate), cfg);
-            if (cfg.IdleBehavior == 2)
+            if (cfg.IdleBehavior == 2 || cfg.IdleBehavior == 0)
             {
                 int slotsLeft = Math.Max(0, maxParallel - desiredRunning.Count);
                 foreach (var g in publicGames.Take(slotsLeft))
                 {
                     desiredRunning.Add(g.AppId);
-                    g.StatusText = "Açık - Eş Zamanlı Çalışıyor";
+                    g.StatusText = g.HoursPlayed < 2.0 ? "Açık - Süre Barajı Kasılıyor" : "Açık - Kart Düşürülüyor";
                 }
             }
             else if (cfg.IdleBehavior == 1)
@@ -654,25 +656,6 @@ namespace SteamHayaletKart
                     var soloPub = publicGames[0];
                     desiredRunning.Add(soloPub.AppId);
                     soloPub.StatusText = "Açık - Tekli Kart Düşürülüyor";
-                }
-            }
-            else
-            {
-                var publicUnder2 = publicGames.Where(g => g.HoursPlayed < 2.0).ToList();
-                if (publicUnder2.Count > 0)
-                {
-                    int slotsLeft = Math.Max(0, maxParallel - desiredRunning.Count);
-                    foreach (var g in publicUnder2.Take(slotsLeft))
-                    {
-                        desiredRunning.Add(g.AppId);
-                        g.StatusText = "Açık - Süre Barajı Kasılıyor";
-                    }
-                }
-                else if (desiredRunning.Count == 0 && publicGames.Count > 0)
-                {
-                    var soloPub = publicGames[0];
-                    desiredRunning.Add(soloPub.AppId);
-                    soloPub.StatusText = "Açık - Tekli Hızlı Kart Düşürülüyor";
                 }
             }
 
@@ -700,12 +683,15 @@ namespace SteamHayaletKart
                 }
             }
 
-            // Çalışması gerekenleri başlat
+            // Çalışması gerekenleri başlat (Steam istemcisinin her süreci yakalaması için kısa 250ms nefes payı bırak)
+            bool firstStarted = true;
             foreach (int startId in desiredRunning)
             {
+                if (!firstStarted) System.Threading.Thread.Sleep(250);
                 var g = games.FirstOrDefault(x => x.AppId == startId);
                 bool ok = StartGameProcess(startId, g != null ? g.Name : ("App " + startId));
                 if (g != null) g.IsRunning = ok;
+                firstStarted = false;
             }
 
             var aliveNow = new HashSet<int>(GetRunningAppIds());
