@@ -1,5 +1,8 @@
 # Steam Kart İdle
 
+> ### 📥 Hemen İndir (Hazır Tek Dosya `.exe`)
+> Kod derlemeden doğrudan çalıştırmak için: **[SteamKartIdle.exe (v1.0.0) İndir](https://github.com/KubilayAkyuz67/steam-kart-idle/releases/latest)**
+
 **Steam Kart İdle**, sade bir arayüzle Steam koleksiyon kartlarını otomatik düşüren; ayrıca isteyen kullanıcılar için **Steam Aile Paylaşımı (Steam Families) ve Özel Oyun Koruması** sunan, tamamen yerel çalışan açık kaynaklı bir Windows masaüstü aracıdır.
 
 ---
