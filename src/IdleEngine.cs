@@ -12,10 +12,48 @@ namespace SteamHayaletKart
         private readonly string workerExePath;
         private readonly StorageManager storage;
         private readonly Dictionary<int, Process> runningProcesses = new Dictionary<int, Process>();
+        private readonly List<FileStream> heldRuntimeLocks = new List<FileStream>();
         private readonly HashSet<int> temporarilyExposedApps = new HashSet<int>();
         private readonly object procLock = new object();
 
+        private readonly object fastLock = new object();
+        private bool fastCycleInSwitchPhase = false;
+        private DateTime fastPhaseStartedUtc = DateTime.MinValue;
+        private int fastSwitchIndex = 0;
+        private List<int> fastSwitchQueue = new List<int>();
+        private bool fastCycleNeedsBadgeRefresh = false;
+        private int lastSoloPulseAppId = 0;
+        private DateTime lastSoloPulseUtc = DateTime.MinValue;
+
+        private const double FastBulkWarmupMinutes = 10.0;
+        private const double FastSoloSwitchSeconds = 40.0;
+        private const double FastSoloPulseMinutes = 10.0;
+
         public event Action<string> OnLog;
+
+        public void ResetFastModeCycle()
+        {
+            lock (fastLock)
+            {
+                fastCycleInSwitchPhase = false;
+                fastPhaseStartedUtc = DateTime.MinValue;
+                fastSwitchIndex = 0;
+                fastSwitchQueue.Clear();
+                fastCycleNeedsBadgeRefresh = false;
+                lastSoloPulseAppId = 0;
+                lastSoloPulseUtc = DateTime.MinValue;
+            }
+        }
+
+        public bool ConsumeFastCycleRefreshRequest()
+        {
+            lock (fastLock)
+            {
+                bool req = fastCycleNeedsBadgeRefresh;
+                fastCycleNeedsBadgeRefresh = false;
+                return req;
+            }
+        }
 
         public IdleEngine(string appDir, StorageManager storageManager)
         {
@@ -80,6 +118,7 @@ namespace SteamHayaletKart
                 }
                 foreach (int d in dead)
                     runningProcesses.Remove(d);
+                ReleaseRuntimeLocksIfNoRunningProcesses();
                 return alive;
             }
         }
@@ -159,28 +198,30 @@ namespace SteamHayaletKart
                     return false;
                 }
 
-                // B2 (CWE-59): ReparsePoint / Junction kontrolü
+                // Handle tabanlı ReparsePoint / Junction kontrolü
                 string parentDir = Path.GetDirectoryName(baseDir);
-                if ((Directory.Exists(parentDir) && (File.GetAttributes(parentDir) & FileAttributes.ReparsePoint) != 0) ||
-                    (Directory.Exists(baseDir) && (File.GetAttributes(baseDir) & FileAttributes.ReparsePoint) != 0))
+                try
                 {
-                    Log("GÜVENLİK ENGELİ: Runtime dizininde ReparsePoint/Junction tespit edildi!");
+                    NativeSecurityHelper.AssertDirectoryNotReparsePoint(parentDir);
+                    NativeSecurityHelper.AssertDirectoryNotReparsePoint(baseDir);
+                }
+                catch (Exception ex)
+                {
+                    Log("GÜVENLİK ENGELİ: " + SteamClientService.SanitizeErrorMessage(ex.Message));
                     return false;
                 }
 
-                // B1 (CWE-367 TOCTOU): Tüm dosyaları FileShare.Read (yazmaya kapalı kilit) ile açıp
-                // SHA-256 doğrulamasını kilit altındayken yap ve Process.Start tamamlanana kadar kilidi bırakma!
-                FileStream lockWorker = null, lockApi = null, lockNet = null;
+                // Madde 1.b (Tamamlayıcı kilit koruma katmanı): Tüm çalışma zamanı dosyalarını FileShare.Read ile kilitle,
+                // SHA-256 doğrula ve çalışan worker süreçleri hayatta kaldığı sürece kilitleri BIRAKMA!
+                if (!EnsureAndVerifyRuntimeLocks())
+                {
+                    Log("GÜVENLİK ENGELİ: Çalışma zamanı ikili bütünlük doğrulaması başarısız! Başlatma durduruldu.");
+                    ReleaseRuntimeLocksIfNoRunningProcesses();
+                    return false;
+                }
+
                 try
                 {
-                    if (!VerifyAndLockRuntimeFile("steam-idle.exe", workerExePath, out lockWorker) ||
-                        !VerifyAndLockRuntimeFile("steam_api.dll", Path.Combine(baseDir, "steam_api.dll"), out lockApi) ||
-                        !VerifyAndLockRuntimeFile("Steamworks.NET.dll", Path.Combine(baseDir, "Steamworks.NET.dll"), out lockNet))
-                    {
-                        Log("GÜVENLİK ENGELİ: Çalışma zamanı ikili bütünlük doğrulaması başarısız! Başlatma durduruldu.");
-                        return false;
-                    }
-
                     var psi = new ProcessStartInfo
                     {
                         FileName = workerExePath,
@@ -200,14 +241,99 @@ namespace SteamHayaletKart
                 }
                 catch (Exception ex)
                 {
-                    Log("Başlatma hatası (" + gameName + "): " + ex.Message);
+                    Log("Başlatma hatası (" + gameName + "): " + SteamClientService.SanitizeErrorMessage(ex.Message));
                 }
-                finally
+
+                ReleaseRuntimeLocksIfNoRunningProcesses();
+                return false;
+            }
+        }
+
+        private bool EnsureAndVerifyRuntimeLocks()
+        {
+            string[] names = new string[] { "steam-idle.exe", "steam_api.dll", "Steamworks.NET.dll" };
+            string[] paths = new string[]
+            {
+                workerExePath,
+                Path.Combine(baseDir, "steam_api.dll"),
+                Path.Combine(baseDir, "Steamworks.NET.dll")
+            };
+
+            if (heldRuntimeLocks.Count == 3)
+            {
+                for (int i = 0; i < 3; i++)
                 {
-                    if (lockWorker != null) lockWorker.Dispose();
-                    if (lockApi != null) lockApi.Dispose();
-                    if (lockNet != null) lockNet.Dispose();
+                    if (!VerifyExistingLockedStream(names[i], heldRuntimeLocks[i]))
+                    {
+                        ReleaseAllRuntimeLocks();
+                        return false;
+                    }
                 }
+                return true;
+            }
+
+            ReleaseAllRuntimeLocks();
+            for (int i = 0; i < 3; i++)
+            {
+                FileStream fs;
+                if (!VerifyAndLockRuntimeFile(names[i], paths[i], out fs))
+                {
+                    ReleaseAllRuntimeLocks();
+                    return false;
+                }
+                heldRuntimeLocks.Add(fs);
+            }
+            return true;
+        }
+
+        private void ReleaseRuntimeLocksIfNoRunningProcesses()
+        {
+            bool anyAlive = false;
+            foreach (var p in runningProcesses.Values)
+            {
+                try
+                {
+                    if (p != null && !p.HasExited)
+                    {
+                        anyAlive = true;
+                        break;
+                    }
+                }
+                catch { }
+            }
+            if (!anyAlive)
+                ReleaseAllRuntimeLocks();
+        }
+
+        private void ReleaseAllRuntimeLocks()
+        {
+            foreach (var fs in heldRuntimeLocks)
+            {
+                try { if (fs != null) fs.Dispose(); } catch { }
+            }
+            heldRuntimeLocks.Clear();
+        }
+
+        private static bool VerifyExistingLockedStream(string resourceName, FileStream lockedStream)
+        {
+            try
+            {
+                if (lockedStream == null || !lockedStream.CanRead) return false;
+                var asm = System.Reflection.Assembly.GetExecutingAssembly();
+                using (var stream = asm.GetManifestResourceStream(resourceName))
+                {
+                    if (stream == null) return false;
+                    using (var sha = System.Security.Cryptography.SHA256.Create())
+                    {
+                        byte[] embHash = sha.ComputeHash(stream);
+                        lockedStream.Position = 0;
+                        byte[] diskHash = sha.ComputeHash(lockedStream);
+                        return StructuralComparisonsEqual(embHash, diskHash);
+                    }
+                }
+            }
+            catch
+            {
                 return false;
             }
         }
@@ -217,9 +343,6 @@ namespace SteamHayaletKart
             lockedStream = null;
             try
             {
-                if (!File.Exists(diskPath)) return false;
-                if ((File.GetAttributes(diskPath) & FileAttributes.ReparsePoint) != 0) return false;
-
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
                 using (var stream = asm.GetManifestResourceStream(resourceName))
                 {
@@ -227,8 +350,8 @@ namespace SteamHayaletKart
                     using (var sha = System.Security.Cryptography.SHA256.Create())
                     {
                         byte[] embHash = sha.ComputeHash(stream);
-                        // FileShare.Read: Başka süreçler okuyabilir (Process.Start dahil) ama HİÇ KİMSE yazamaz/değiştiremez/silemez!
-                        var fs = new FileStream(diskPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        // Handle tabanlı ReparsePoint kontrolü ve FileShare.Read (yazmaya kapalı) kilidi
+                        var fs = NativeSecurityHelper.OpenReadLockedNoReparse(diskPath);
                         byte[] diskHash = sha.ComputeHash(fs);
                         if (StructuralComparisonsEqual(embHash, diskHash))
                         {
@@ -285,6 +408,7 @@ namespace SteamHayaletKart
                     if (!string.IsNullOrEmpty(gameName))
                         Log("Durduruldu: " + gameName + " (" + appId + ")");
                 }
+                ReleaseRuntimeLocksIfNoRunningProcesses();
             }
         }
 
@@ -302,6 +426,8 @@ namespace SteamHayaletKart
                     catch { }
                 }
                 runningProcesses.Clear();
+                ReleaseAllRuntimeLocks();
+                ResetFastModeCycle();
             }
         }
 
@@ -499,23 +625,9 @@ namespace SteamHayaletKart
                         solo.StatusText = "Tekli Kart Düşürülüyor";
                     }
                 }
-                else // 0: Hızlı Mod (2 saate kadar toplu, sonra tek tek)
+                else // 0: Hızlı Mod (2 saate kadar toplu, sonra 10 dk toplu ısıtma + 40 sn tekli geçiş döngüsü)
                 {
-                    var underThreshold = publicList.Where(g => g.HoursPlayed < 2.0).ToList();
-                    if (underThreshold.Count > 0)
-                    {
-                        foreach (var g in underThreshold.Take(maxParallel))
-                        {
-                            normalRunning.Add(g.AppId);
-                            g.StatusText = "Süre Barajı Kasılıyor (< 2 sa)";
-                        }
-                    }
-                    else if (publicList.Count > 0)
-                    {
-                        var solo = publicList[0];
-                        normalRunning.Add(solo.AppId);
-                        solo.StatusText = "Kart Düşürülüyor (Tekli Hızlı)";
-                    }
+                    SelectFastModeTargets(publicList, maxParallel, normalRunning);
                 }
 
                 foreach (var g in games.Where(x => !normalRunning.Contains(x.AppId)))
@@ -601,8 +713,11 @@ namespace SteamHayaletKart
                                       .OrderByDescending(g => GetExposedAppIds().Contains(g.AppId))
                                       .ToList();
 
+            var fastExposedTargets = new List<GameBadgeInfo>();
             if (allowExposingProtected && readyProtected.Count > 0)
             {
+                // Hızlı Mod (0) ve Eş Zamanlı (2)'da birden fazla özel oyun geçici açılır;
+                // Tekli Mod (1)'da yalnızca 1 oyun açılır. Hızlı Mod 40 sn geçişlerinde gizlilik API'sine dokunmaz.
                 int exposeLimit = (cfg.IdleBehavior == 1) ? 1 : Math.Max(1, maxParallel - desiredRunning.Count);
                 var targets = readyProtected.Take(exposeLimit).ToList();
                 var targetSet = new HashSet<int>(targets.Select(t => t.AppId));
@@ -628,8 +743,15 @@ namespace SteamHayaletKart
 
                     if (exposedOk)
                     {
-                        desiredRunning.Add(target.AppId);
-                        target.StatusText = "Gizli Mod: Kart Düşürülüyor";
+                        if (cfg.IdleBehavior == 0)
+                        {
+                            fastExposedTargets.Add(target);
+                        }
+                        else
+                        {
+                            desiredRunning.Add(target.AppId);
+                            target.StatusText = "Gizli Mod: Kart Düşürülüyor";
+                        }
                     }
                     else
                     {
@@ -640,7 +762,7 @@ namespace SteamHayaletKart
 
             // C) Normal (Açık) oyunları çalıştır
             var publicGames = SortCandidates(games.Where(g => isEligible(g) && !g.IsProtectedPrivate && !g.IsCurrentlyPrivate), cfg);
-            if (cfg.IdleBehavior == 2 || cfg.IdleBehavior == 0)
+            if (cfg.IdleBehavior == 2)
             {
                 int slotsLeft = Math.Max(0, maxParallel - desiredRunning.Count);
                 foreach (var g in publicGames.Take(slotsLeft))
@@ -648,6 +770,16 @@ namespace SteamHayaletKart
                     desiredRunning.Add(g.AppId);
                     g.StatusText = g.HoursPlayed < 2.0 ? "Açık - Süre Barajı Kasılıyor" : "Açık - Kart Düşürülüyor";
                 }
+            }
+            else if (cfg.IdleBehavior == 0)
+            {
+                var combinedFastPool = new List<GameBadgeInfo>(fastExposedTargets);
+                combinedFastPool.AddRange(publicGames);
+                int slotsLeft = Math.Max(0, maxParallel - desiredRunning.Count);
+                if (slotsLeft > 0 && combinedFastPool.Count > 0)
+                    SelectFastModeTargets(combinedFastPool, slotsLeft, desiredRunning);
+                else if (combinedFastPool.Count == 0)
+                    ResetFastModeCycle();
             }
             else if (cfg.IdleBehavior == 1)
             {
@@ -667,6 +799,8 @@ namespace SteamHayaletKart
                     g.StatusText = "Tam Gizli (Özelden Çıkarılmayacak)";
                 else if (g.IsProtectedPrivate && g.HoursPlayed >= cfg.TargetHiddenHours && !allowExposingProtected)
                     g.StatusText = string.Format("Gece ({0:D2}:{1:D2}) Bekleniyor", cfg.NightStartHour, cfg.NightStartMinute);
+                else if (cfg.IdleBehavior == 0 && allowExposingProtected && (g.IsTemporarilyExposed || GetExposedAppIds().Contains(g.AppId)))
+                    g.StatusText = "Hızlı Mod: Geçiş Sırasında Bekliyor";
                 else if (g.IsProtectedPrivate && g.HoursPlayed >= cfg.TargetHiddenHours)
                     g.StatusText = "Kart Sırasında (Gizli)";
                 else
@@ -700,6 +834,180 @@ namespace SteamHayaletKart
                 g.IsRunning = aliveNow.Contains(g.AppId);
                 g.IsTemporarilyExposed = GetExposedAppIds().Contains(g.AppId);
             }
+        }
+
+        private void SelectFastModeTargets(List<GameBadgeInfo> candidateList, int maxSlots, HashSet<int> targetRunning)
+        {
+            var underThreshold = candidateList.Where(g => !g.IsProtectedPrivate && g.HoursPlayed < 2.0).ToList();
+            if (underThreshold.Count > 0)
+            {
+                lock (fastLock)
+                {
+                    fastCycleInSwitchPhase = false;
+                    fastPhaseStartedUtc = DateTime.MinValue;
+                    lastSoloPulseAppId = 0;
+                }
+                foreach (var g in underThreshold.Take(maxSlots))
+                {
+                    targetRunning.Add(g.AppId);
+                    g.StatusText = "Süre Barajı Kasılıyor (< 2 sa)";
+                }
+                return;
+            }
+
+            var readyList = candidateList.Where(g => g.IsProtectedPrivate || g.HoursPlayed >= 2.0).ToList();
+            if (readyList.Count == 0)
+            {
+                ResetFastModeCycle();
+                return;
+            }
+
+            if (readyList.Count == 1)
+            {
+                var solo = readyList[0];
+                targetRunning.Add(solo.AppId);
+                solo.StatusText = solo.IsProtectedPrivate ? "Gizli Mod: Kart Düşürülüyor (Tekli Hızlı)" : "Kart Düşürülüyor (Tekli Hızlı)";
+                lock (fastLock)
+                {
+                    fastCycleInSwitchPhase = false;
+                    fastPhaseStartedUtc = DateTime.MinValue;
+                    if (lastSoloPulseAppId != solo.AppId)
+                    {
+                        lastSoloPulseAppId = solo.AppId;
+                        lastSoloPulseUtc = DateTime.UtcNow;
+                    }
+                }
+                return;
+            }
+
+            lock (fastLock)
+            {
+                lastSoloPulseAppId = 0;
+                if (!fastCycleInSwitchPhase)
+                {
+                    if (fastPhaseStartedUtc == DateTime.MinValue)
+                    {
+                        fastPhaseStartedUtc = DateTime.UtcNow;
+                        Log("Hızlı Mod: " + Math.Min(maxSlots, readyList.Count) + " oyun toplu ısıtılıyor (10 dk)...");
+                    }
+
+                    double elapsedMin = (DateTime.UtcNow - fastPhaseStartedUtc).TotalMinutes;
+                    if (elapsedMin < FastBulkWarmupMinutes)
+                    {
+                        int remMin = Math.Max(1, (int)Math.Ceiling(FastBulkWarmupMinutes - elapsedMin));
+                        foreach (var g in readyList.Take(maxSlots))
+                        {
+                            targetRunning.Add(g.AppId);
+                            g.StatusText = "Hızlı Mod: Toplu Isıtma (" + remMin + " dk)";
+                        }
+                        return;
+                    }
+
+                    fastCycleInSwitchPhase = true;
+                    fastSwitchQueue = readyList.Take(maxSlots).Select(x => x.AppId).ToList();
+                    fastSwitchIndex = 0;
+                    fastPhaseStartedUtc = DateTime.UtcNow;
+                    Log("Hızlı Mod: 40 sn tekli kart tetikleme geçişleri başladı...");
+                }
+
+                var validIds = new HashSet<int>(readyList.Select(x => x.AppId));
+                fastSwitchQueue = fastSwitchQueue.Where(id => validIds.Contains(id)).ToList();
+
+                if ((DateTime.UtcNow - fastPhaseStartedUtc).TotalSeconds >= FastSoloSwitchSeconds)
+                {
+                    fastSwitchIndex++;
+                    fastPhaseStartedUtc = DateTime.UtcNow;
+                }
+
+                if (fastSwitchQueue.Count == 0 || fastSwitchIndex >= fastSwitchQueue.Count)
+                {
+                    fastCycleInSwitchPhase = false;
+                    fastSwitchIndex = 0;
+                    fastPhaseStartedUtc = DateTime.UtcNow;
+                    fastCycleNeedsBadgeRefresh = true;
+                    foreach (var g in readyList.Take(maxSlots))
+                    {
+                        targetRunning.Add(g.AppId);
+                        g.StatusText = "Hızlı Mod: Toplu Isıtma (10 dk)";
+                    }
+                    return;
+                }
+
+                int activeId = fastSwitchQueue[fastSwitchIndex];
+                targetRunning.Add(activeId);
+                var activeGame = readyList.FirstOrDefault(x => x.AppId == activeId);
+                if (activeGame != null)
+                {
+                    activeGame.StatusText = string.Format("Hızlı Mod: Kart Tetikleniyor ({0}/{1} - 40 sn)", fastSwitchIndex + 1, fastSwitchQueue.Count);
+                }
+            }
+        }
+
+        public bool AdvanceFastModeTick(AppConfig cfg, List<GameBadgeInfo> games)
+        {
+            if (cfg == null || cfg.IdleBehavior != 0 || games == null || games.Count == 0)
+                return false;
+
+            bool needOrchestrate = false;
+            lock (fastLock)
+            {
+                if (fastPhaseStartedUtc != DateTime.MinValue)
+                {
+                    if (!fastCycleInSwitchPhase && (DateTime.UtcNow - fastPhaseStartedUtc).TotalMinutes >= FastBulkWarmupMinutes)
+                        needOrchestrate = true;
+                    else if (fastCycleInSwitchPhase && (DateTime.UtcNow - fastPhaseStartedUtc).TotalSeconds >= FastSoloSwitchSeconds)
+                        needOrchestrate = true;
+                }
+            }
+
+            if (needOrchestrate)
+            {
+                ApplyOrchestration(cfg, games);
+                return true;
+            }
+
+            var running = GetRunningAppIds();
+            if (running.Count == 1)
+            {
+                int soloId = running[0];
+                var g = games.FirstOrDefault(x => x.AppId == soloId);
+                double thresh = (g != null && g.IsProtectedPrivate) ? cfg.TargetHiddenHours : 2.0;
+                if (g != null && g.HoursPlayed >= thresh)
+                {
+                    bool doPulse = false;
+                    lock (fastLock)
+                    {
+                        if (!fastCycleInSwitchPhase)
+                        {
+                            if (lastSoloPulseAppId != soloId)
+                            {
+                                lastSoloPulseAppId = soloId;
+                                lastSoloPulseUtc = DateTime.UtcNow;
+                            }
+                            else if ((DateTime.UtcNow - lastSoloPulseUtc).TotalMinutes >= FastSoloPulseMinutes)
+                            {
+                                lastSoloPulseUtc = DateTime.UtcNow;
+                                doPulse = true;
+                            }
+                        }
+                    }
+
+                    if (doPulse)
+                    {
+                        Log("Hızlı Mod: Kart düşürme tetiklemesi yapılıyor (" + g.Name + ")...");
+                        StopGameProcess(soloId);
+                        System.Threading.Thread.Sleep(3500);
+                        StartGameProcess(soloId, g.Name);
+                        lock (fastLock)
+                        {
+                            fastCycleNeedsBadgeRefresh = true;
+                        }
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
     }
 }

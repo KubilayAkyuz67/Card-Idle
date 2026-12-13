@@ -10,9 +10,9 @@
 ## Özellikler
 
 - **Sade Arayüz:** Tek tıkla kart kasma, anlık oyun/AppID arama ve oturumda düşen kart sayacı.
-- **📱 QR Kod ile Hızlı Giriş:** Tarayıcıdan çerez kopyalamaya gerek kalmadan telefonunuzdaki Steam uygulamasıyla güvenli giriş *(isteğe bağlı olarak klasik çerez veya Idle Master oturumu da aktarılabilir)*.
+- **📱 QR Kod ile Hızlı Giriş:** Tarayıcıdan çerez kopyalamaya gerek kalmadan telefonunuzdaki Steam uygulamasıyla güvenli giriş *(isteğe bağlı olarak klasik `Çerez` girişi de kullanılabilir)*.
 - **Esnek Çalışma Modları:**
-  - *Hızlı Mod (Önerilen):* 2 saate kadar oyunları eş zamanlı çalıştırıp barajı hızlı geçer, ardından kartları tek tek düşürür.
+  - *Hızlı Mod (Önerilen):* 2 saate kadar oyunları eş zamanlı çalıştırıp barajı hızlı geçer, ardından tekli / hızlı geçiş döngüsüyle kart düşürür.
   - *Tek Tek / Eş Zamanlı / Whitelist Modu:* İhtiyaca göre tekli, çoklu veya yalnızca seçtiğiniz oyunları çalıştırma.
 - **Bilgisayar Koruması:** Kart kasılırken bilgisayarın uykuya geçmesini engelleme ve tüm kartlar bitince bilgisayarı otomatik kapatma seçeneği.
 - **Kara Liste & Öncelik:** İstenmeyen oyunları kara listeye alma, sağ tıkla istediğiniz oyunu sıranın en başına çekme.
@@ -23,7 +23,7 @@
 ## Nasıl Kullanılır?
 
 1. Yukarıdaki bağlantıdan **`CardIdle.exe`** dosyasını indirin (Steam'in bilgisayarınızda açık olması gerekir).
-2. Sağ üstten **`📱 QR Giriş`** butonuna basıp telefondaki Steam uygulamasından onaylayın *(veya `Çerez` / `Oturum Çek` kullanın)*.
+2. Sağ üstten **`📱 QR Giriş`** butonuna basıp telefondaki Steam uygulamasından onaylayın *(veya isteğe bağlı olarak `Çerez` kullanın)*.
 3. **`▶ BAŞLAT`** butonuna basın.
 
 ---

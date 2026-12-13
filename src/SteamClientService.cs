@@ -4,12 +4,16 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Cache;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
-using System.Xml;
 using HtmlAgilityPack;
+using Microsoft.Win32.SafeHandles;
 
 namespace SteamHayaletKart
 {
@@ -130,6 +134,388 @@ namespace SteamHayaletKart
         }
     }
 
+    internal static class NativeSecurityHelper
+    {
+        private const uint GENERIC_READ = 0x80000000;
+        private const uint GENERIC_WRITE = 0x40000000;
+        private const uint DELETE_ACCESS = 0x00010000;
+        private const uint FILE_READ_ATTRIBUTES = 0x00000080;
+        private const uint FILE_SHARE_READ = 0x00000001;
+        private const uint FILE_SHARE_WRITE = 0x00000002;
+        private const uint FILE_SHARE_DELETE = 0x00000004;
+        private const uint OPEN_EXISTING = 3;
+        private const uint FILE_ATTRIBUTE_DIRECTORY = 0x00000010;
+        private const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400;
+        private const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;
+        private const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
+        private const int ERROR_FILE_NOT_FOUND = 2;
+        private const int ERROR_PATH_NOT_FOUND = 3;
+        private const uint MOVEFILE_REPLACE_EXISTING = 0x00000001;
+        private const uint MOVEFILE_WRITE_THROUGH = 0x00000008;
+        private const int FileDispositionInfo = 4;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct FILE_DISPOSITION_INFO
+        {
+            [MarshalAs(UnmanagedType.U1)]
+            public bool DeleteFile;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct FILETIME
+        {
+            public uint dwLowDateTime;
+            public uint dwHighDateTime;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BY_HANDLE_FILE_INFORMATION
+        {
+            public uint FileAttributes;
+            public FILETIME CreationTime;
+            public FILETIME LastAccessTime;
+            public FILETIME LastWriteTime;
+            public uint VolumeSerialNumber;
+            public uint FileSizeHigh;
+            public uint FileSizeLow;
+            public uint NumberOfLinks;
+            public uint FileIndexHigh;
+            public uint FileIndexLow;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern SafeFileHandle CreateFileW(
+            string lpFileName,
+            uint dwDesiredAccess,
+            uint dwShareMode,
+            IntPtr lpSecurityAttributes,
+            uint dwCreationDisposition,
+            uint dwFlagsAndAttributes,
+            IntPtr hTemplateFile);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetFileInformationByHandle(
+            SafeFileHandle hFile,
+            out BY_HANDLE_FILE_INFORMATION lpFileInformation);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool MoveFileExW(string lpExistingFileName, string lpNewFileName, uint dwFlags);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetFileInformationByHandle(
+            SafeFileHandle hFile,
+            int FileInformationClass,
+            ref FILE_DISPOSITION_INFO lpFileInformation,
+            uint dwBufferSize);
+
+        public static void AssertDirectoryNotReparsePoint(string dirPath)
+        {
+            if (string.IsNullOrWhiteSpace(dirPath))
+                throw new ArgumentException("Geçersiz dizin yolu.");
+
+            using (SafeFileHandle handle = CreateFileW(
+                dirPath,
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                IntPtr.Zero))
+            {
+                if (handle.IsInvalid)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    throw new IOException("Dizin güvenlik kontrolü başarısız (" + Path.GetFileName(dirPath) + ", Win32=" + err + ").");
+                }
+
+                BY_HANDLE_FILE_INFORMATION info;
+                if (!GetFileInformationByHandle(handle, out info))
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    throw new IOException("Dizin özniteliği okunamadı (" + Path.GetFileName(dirPath) + ", Win32=" + err + ").");
+                }
+
+                if ((info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+                    throw new InvalidOperationException("Güvenlik engeli: Dizin bir ReparsePoint/Junction olamaz: " + Path.GetFileName(dirPath));
+
+                if ((info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+                    throw new InvalidOperationException("Güvenlik engeli: Beklenen konum bir dizin değil: " + Path.GetFileName(dirPath));
+            }
+        }
+
+        public static bool CheckExistingFileNotReparsePoint(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+                return false;
+
+            using (SafeFileHandle handle = CreateFileW(
+                filePath,
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                FILE_FLAG_OPEN_REPARSE_POINT,
+                IntPtr.Zero))
+            {
+                if (handle.IsInvalid)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
+                        return false;
+                    throw new IOException("Dosya güvenlik kontrolü başarısız (" + Path.GetFileName(filePath) + ", Win32=" + err + ").");
+                }
+
+                BY_HANDLE_FILE_INFORMATION info;
+                if (!GetFileInformationByHandle(handle, out info))
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    throw new IOException("Dosya özniteliği okunamadı (" + Path.GetFileName(filePath) + ", Win32=" + err + ").");
+                }
+
+                if ((info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+                    throw new InvalidOperationException("Güvenlik engeli: Hedef dosya bir ReparsePoint/Symlink olamaz: " + Path.GetFileName(filePath));
+
+                if ((info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+                    throw new InvalidOperationException("Güvenlik engeli: Hedef dosya bir dizin olamaz: " + Path.GetFileName(filePath));
+
+                return true;
+            }
+        }
+
+        public static FileStream OpenReadLockedNoReparse(string filePath)
+        {
+            SafeFileHandle handle = CreateFileW(
+                filePath,
+                GENERIC_READ,
+                FILE_SHARE_READ,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                FILE_FLAG_OPEN_REPARSE_POINT,
+                IntPtr.Zero);
+
+            if (handle.IsInvalid)
+            {
+                int err = Marshal.GetLastWin32Error();
+                handle.Dispose();
+                throw new IOException("Dosya kilidi açılamadı (" + Path.GetFileName(filePath) + ", Win32=" + err + ").");
+            }
+
+            try
+            {
+                BY_HANDLE_FILE_INFORMATION info;
+                if (!GetFileInformationByHandle(handle, out info))
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    throw new IOException("Dosya bilgisi alınamadı (" + Path.GetFileName(filePath) + ", Win32=" + err + ").");
+                }
+
+                if ((info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+                    throw new InvalidOperationException("Güvenlik engeli: Dosya bir ReparsePoint/Symlink olamaz: " + Path.GetFileName(filePath));
+
+                if ((info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+                    throw new InvalidOperationException("Güvenlik engeli: Dosya yolu bir dizin olamaz: " + Path.GetFileName(filePath));
+
+                return new FileStream(handle, FileAccess.Read);
+            }
+            catch
+            {
+                handle.Dispose();
+                throw;
+            }
+        }
+
+        public static void ApplyCurrentUserDirectoryAcl(string dirPath)
+        {
+            AssertDirectoryNotReparsePoint(dirPath);
+            using (var identity = WindowsIdentity.GetCurrent())
+            {
+                if (identity == null || identity.User == null) return;
+                var sec = new DirectorySecurity();
+                sec.SetAccessRuleProtection(true, false);
+                sec.AddAccessRule(new FileSystemAccessRule(
+                    identity.User,
+                    FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow));
+                sec.AddAccessRule(new FileSystemAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+                    FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow));
+                sec.AddAccessRule(new FileSystemAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+                    FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow));
+                Directory.SetAccessControl(dirPath, sec);
+            }
+        }
+
+        public static void ApplyCurrentUserFileAcl(string filePath)
+        {
+            if (!CheckExistingFileNotReparsePoint(filePath)) return;
+            using (var identity = WindowsIdentity.GetCurrent())
+            {
+                if (identity == null || identity.User == null) return;
+                var sec = new FileSecurity();
+                sec.SetAccessRuleProtection(true, false);
+                sec.AddAccessRule(new FileSystemAccessRule(
+                    identity.User,
+                    FileSystemRights.FullControl,
+                    AccessControlType.Allow));
+                sec.AddAccessRule(new FileSystemAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+                    FileSystemRights.FullControl,
+                    AccessControlType.Allow));
+                sec.AddAccessRule(new FileSystemAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+                    FileSystemRights.FullControl,
+                    AccessControlType.Allow));
+                File.SetAccessControl(filePath, sec);
+            }
+        }
+
+        public static void AtomicWriteProtectedFile(string dirPath, string targetPath, byte[] data, bool applyAcl)
+        {
+            AssertDirectoryNotReparsePoint(dirPath);
+            string tmpPath = Path.Combine(dirPath, Path.GetFileName(targetPath) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                using (var fs = new FileStream(tmpPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    if (data != null && data.Length > 0)
+                        fs.Write(data, 0, data.Length);
+                    fs.Flush(true);
+                }
+
+                if (applyAcl)
+                    ApplyCurrentUserFileAcl(tmpPath);
+
+                // YAMA (CWE-367): hedefin reparse kontrolü handle tabanlı yapılır; yazma yol tabanlı
+                // File.Replace/Move yerine MOVEFILE_REPLACE_EXISTING ile dizin girdisi üzerinden atomik taşınır.
+                // Böylece kontrol ile yazma arasında hedef symlink'e çevrilse bile link hedefi takip edilmez.
+                bool exists = CheckExistingFileNotReparsePoint(targetPath);
+                if (exists)
+                {
+                    var attrs = File.GetAttributes(targetPath);
+                    if ((attrs & FileAttributes.ReadOnly) != 0)
+                        File.SetAttributes(targetPath, FileAttributes.Normal);
+                }
+                if (!MoveFileExW(tmpPath, targetPath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    throw new IOException("Atomik yazma başarısız (" + Path.GetFileName(targetPath) + ", Win32=" + err + ").");
+                }
+                // ACL zaten tmp dosyasına uygulandı ve taşıma ile korundu; yol tabanlı ikinci ACL çağrısı kaldırıldı.
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(tmpPath))
+                        File.Delete(tmpPath);
+                }
+                catch { }
+            }
+        }
+
+        public static void SecureZeroAndDeleteFile(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return;
+
+            bool isReparse = false;
+            using (SafeFileHandle handle = CreateFileW(
+                filePath,
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                FILE_FLAG_OPEN_REPARSE_POINT,
+                IntPtr.Zero))
+            {
+                if (handle.IsInvalid)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
+                        return;
+                    throw new IOException("Silme öncesi dosya açılamadı (" + Path.GetFileName(filePath) + ", Win32=" + err + ").");
+                }
+
+                BY_HANDLE_FILE_INFORMATION info;
+                if (GetFileInformationByHandle(handle, out info))
+                    isReparse = (info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            }
+
+            if (isReparse)
+            {
+                File.Delete(filePath);
+                return;
+            }
+
+            try { File.SetAttributes(filePath, FileAttributes.Normal); } catch { }
+
+            // YAMA (CWE-367/CWE-59): aynı handle üzerinden sıfırla ve sil; arada yol tabanlı yeniden açma yok.
+            // Hardlink koruması: birden fazla bağ varsa sıfırlama diğer adları da bozacağı için reddet.
+            using (SafeFileHandle h = CreateFileW(
+                filePath,
+                GENERIC_READ | GENERIC_WRITE | DELETE_ACCESS,
+                0,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                FILE_FLAG_OPEN_REPARSE_POINT,
+                IntPtr.Zero))
+            {
+                if (h.IsInvalid)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
+                        return;
+                    throw new IOException("Güvenli silme için dosya açılamadı (" + Path.GetFileName(filePath) + ", Win32=" + err + ").");
+                }
+
+                BY_HANDLE_FILE_INFORMATION info2;
+                if (!GetFileInformationByHandle(h, out info2))
+                    throw new IOException("Güvenli silme özniteliği okunamadı.");
+                if ((info2.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+                    (info2.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+                    throw new InvalidOperationException("Güvenlik engeli: Silinecek hedef reparse/dizin olamaz.");
+                if (info2.NumberOfLinks > 1)
+                    throw new InvalidOperationException("Güvenlik engeli: Hardlink'li dosya güvenli silinmez (" + Path.GetFileName(filePath) + ").");
+
+                using (var fs = new FileStream(h, FileAccess.ReadWrite))
+                {
+                    long len = fs.Length;
+                    if (len > 0)
+                    {
+                        fs.Position = 0;
+                        byte[] zeros = new byte[(int)Math.Min(len, 8192L)];
+                        long remaining = len;
+                        while (remaining > 0)
+                        {
+                            int chunk = (int)Math.Min(remaining, zeros.Length);
+                            fs.Write(zeros, 0, chunk);
+                            remaining -= chunk;
+                        }
+                        fs.Flush(true);
+                    }
+
+                    var disp = new FILE_DISPOSITION_INFO { DeleteFile = true };
+                    if (!SetFileInformationByHandle(fs.SafeFileHandle, FileDispositionInfo, ref disp, 1))
+                    {
+                        int err = Marshal.GetLastWin32Error();
+                        throw new IOException("Güvenli silme başarısız (Win32=" + err + ").");
+                    }
+                }
+            }
+        }
+    }
+
     public class StorageManager
     {
         private readonly string localSecureDir;
@@ -138,21 +524,73 @@ namespace SteamHayaletKart
         private readonly string guardPath;
         private readonly JavaScriptSerializer serializer;
         private readonly object syncLock = new object();
+        private readonly List<string> bufferedWarnings = new List<string>();
         private static readonly byte[] EntropyBytes = Encoding.UTF8.GetBytes("SteamHayaletKart_LocalVault_v1");
+
+        public event Action<string> OnStorageWarning;
+
+        private void ReportWarning(string msg)
+        {
+            if (string.IsNullOrEmpty(msg)) return;
+            var handler = OnStorageWarning;
+            if (handler != null)
+            {
+                handler(msg);
+                return;
+            }
+            lock (syncLock)
+            {
+                if (bufferedWarnings.Count < 20)
+                    bufferedWarnings.Add(msg);
+            }
+        }
+
+        public List<string> DrainBufferedWarnings()
+        {
+            lock (syncLock)
+            {
+                var copy = bufferedWarnings.ToList();
+                bufferedWarnings.Clear();
+                return copy;
+            }
+        }
 
         public StorageManager(string appDirectory)
         {
             // OneDrive sızıntısını önlemek için tüm oturum, AppID ve gizlilik kayıtları yalnızca yerel AppData\Local altında DPAPI şifreli tutulur!
             localSecureDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SteamHayaletKart");
-            if (Directory.Exists(localSecureDir) && (File.GetAttributes(localSecureDir) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidOperationException("Güvenlik engeli: Veri klasörü ReparsePoint/Junction olamaz.");
             if (!Directory.Exists(localSecureDir))
                 Directory.CreateDirectory(localSecureDir);
+
+            NativeSecurityHelper.AssertDirectoryNotReparsePoint(localSecureDir);
+            try { NativeSecurityHelper.ApplyCurrentUserDirectoryAcl(localSecureDir); }
+            catch (Exception ex) { ReportWarning("Dizin ACL uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message)); }
 
             configPath = Path.Combine(localSecureDir, "settings.json");
             vaultPath = Path.Combine(localSecureDir, "vault.dpapi");
             guardPath = Path.Combine(localSecureDir, "privacy_guard.dpapi");
             serializer = new JavaScriptSerializer { MaxJsonLength = 10 * 1024 * 1024 };
+
+            try { NativeSecurityHelper.ApplyCurrentUserFileAcl(configPath); }
+            catch (Exception ex) { ReportWarning("Ayar ACL uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message)); }
+            try { NativeSecurityHelper.ApplyCurrentUserFileAcl(vaultPath); }
+            catch (Exception ex) { ReportWarning("Kasa ACL uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message)); }
+            try { NativeSecurityHelper.ApplyCurrentUserFileAcl(guardPath); }
+            catch (Exception ex) { ReportWarning("Koruma ACL uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message)); }
+
+            try
+            {
+                if (File.Exists(vaultPath) && File.Exists(vaultPath + ".bak"))
+                    NativeSecurityHelper.SecureZeroAndDeleteFile(vaultPath + ".bak");
+                if (File.Exists(configPath) && File.Exists(configPath + ".bak"))
+                    NativeSecurityHelper.SecureZeroAndDeleteFile(configPath + ".bak");
+                if (File.Exists(guardPath) && File.Exists(guardPath + ".bak"))
+                    NativeSecurityHelper.SecureZeroAndDeleteFile(guardPath + ".bak");
+            }
+            catch (Exception ex)
+            {
+                ReportWarning("Eski kasa yedeği temizlik uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+            }
         }
 
         private void WriteEncrypted(string path, string plainJson)
@@ -161,12 +599,7 @@ namespace SteamHayaletKart
             try
             {
                 byte[] enc = ProtectedData.Protect(plain, EntropyBytes, DataProtectionScope.CurrentUser);
-                string tmp = path + ".tmp";
-                File.WriteAllBytes(tmp, enc);
-                if (File.Exists(path))
-                    File.Replace(tmp, path, null, true);
-                else
-                    File.Move(tmp, path);
+                NativeSecurityHelper.AtomicWriteProtectedFile(localSecureDir, path, enc, true);
             }
             finally
             {
@@ -178,6 +611,7 @@ namespace SteamHayaletKart
         {
             string target = File.Exists(path) ? path : (File.Exists(path + ".bak") ? path + ".bak" : null);
             if (target == null) return null;
+            NativeSecurityHelper.CheckExistingFileNotReparsePoint(target);
             byte[] enc = File.ReadAllBytes(target);
             byte[] plain = ProtectedData.Unprotect(enc, EntropyBytes, DataProtectionScope.CurrentUser);
             try
@@ -197,14 +631,17 @@ namespace SteamHayaletKart
                 var cfg = new AppConfig();
                 try
                 {
-                    if (File.Exists(configPath))
+                    if (NativeSecurityHelper.CheckExistingFileNotReparsePoint(configPath))
                     {
                         string json = File.ReadAllText(configPath, Encoding.UTF8);
                         var loaded = serializer.Deserialize<AppConfig>(json);
                         if (loaded != null) cfg = loaded;
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    ReportWarning("Ayar dosyası okuma uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                }
 
                 try
                 {
@@ -222,7 +659,10 @@ namespace SteamHayaletKart
                         }
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    ReportWarning("Şifreli kasa okuma uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                }
 
                 if (cfg.ProtectedPrivateApps == null)
                     cfg.ProtectedPrivateApps = new List<int>();
@@ -251,24 +691,61 @@ namespace SteamHayaletKart
                 try
                 {
                     string json = serializer.Serialize(cfg);
-                    string tmp = configPath + ".tmp";
-                    File.WriteAllText(tmp, json, Encoding.UTF8);
-                    if (File.Exists(configPath))
-                        File.Replace(tmp, configPath, configPath + ".bak", true);
-                    else
-                        File.Move(tmp, configPath);
+                    NativeSecurityHelper.AtomicWriteProtectedFile(localSecureDir, configPath, Encoding.UTF8.GetBytes(json), true);
 
-                    var vault = new EncryptedVaultPayload
+                    bool hasVaultContent =
+                        !string.IsNullOrEmpty(cfg.SteamLoginSecure) ||
+                        !string.IsNullOrEmpty(cfg.SessionId) ||
+                        !string.IsNullOrEmpty(cfg.ProfileUrl) ||
+                        (cfg.ProtectedPrivateApps != null && cfg.ProtectedPrivateApps.Count > 0) ||
+                        (cfg.BlacklistedApps != null && cfg.BlacklistedApps.Count > 0);
+
+                    if (hasVaultContent || File.Exists(vaultPath))
                     {
-                        SteamLoginSecure = cfg.SteamLoginSecure ?? "",
-                        SessionId = cfg.SessionId ?? "",
-                        ProfileUrl = cfg.ProfileUrl ?? "",
-                        ProtectedPrivateApps = cfg.ProtectedPrivateApps ?? new List<int>(),
-                        BlacklistedApps = cfg.BlacklistedApps ?? new List<BlacklistedAppEntry>()
-                    };
-                    WriteEncrypted(vaultPath, serializer.Serialize(vault));
+                        var vault = new EncryptedVaultPayload
+                        {
+                            SteamLoginSecure = cfg.SteamLoginSecure ?? "",
+                            SessionId = cfg.SessionId ?? "",
+                            ProfileUrl = cfg.ProfileUrl ?? "",
+                            ProtectedPrivateApps = cfg.ProtectedPrivateApps ?? new List<int>(),
+                            BlacklistedApps = cfg.BlacklistedApps ?? new List<BlacklistedAppEntry>()
+                        };
+                        WriteEncrypted(vaultPath, serializer.Serialize(vault));
+                    }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    ReportWarning("Ayar kaydetme uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                }
+            }
+        }
+
+        public void SecureDeleteVault(AppConfig cfg)
+        {
+            lock (syncLock)
+            {
+                if (cfg != null)
+                {
+                    cfg.SteamLoginSecure = "";
+                    cfg.SessionId = "";
+                    cfg.ProfileUrl = "";
+                }
+
+                try
+                {
+                    NativeSecurityHelper.SecureZeroAndDeleteFile(vaultPath);
+                    NativeSecurityHelper.SecureZeroAndDeleteFile(vaultPath + ".bak");
+                    NativeSecurityHelper.SecureZeroAndDeleteFile(vaultPath + ".tmp");
+                    if (cfg != null)
+                    {
+                        string json = serializer.Serialize(cfg);
+                        NativeSecurityHelper.AtomicWriteProtectedFile(localSecureDir, configPath, Encoding.UTF8.GetBytes(json), true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ReportWarning("Kasa güvenli silme uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                }
             }
         }
 
@@ -286,7 +763,10 @@ namespace SteamHayaletKart
                             return g;
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    ReportWarning("Gizlilik koruma durumu okuma uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                }
                 return new PrivacyGuardState();
             }
         }
@@ -305,8 +785,9 @@ namespace SteamHayaletKart
                     WriteEncrypted(guardPath, serializer.Serialize(state));
                     return true;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    ReportWarning("Gizlilik koruma durumu kaydetme uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
                     return false;
                 }
             }
@@ -325,7 +806,10 @@ namespace SteamHayaletKart
         public static string SanitizeErrorMessage(string msg)
         {
             if (string.IsNullOrEmpty(msg)) return "";
-            return Regex.Replace(msg, @"access_token=[^&\s""']+", "access_token=[REDACTED]", RegexOptions.IgnoreCase);
+            string s = Regex.Replace(msg, @"access_token=[^&\s""']+", "access_token=[REDACTED]", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"steamLoginSecure=[^;\s&""']+", "steamLoginSecure=[REDACTED]", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}", "[REDACTED_JWT]");
+            return s;
         }
 
         public static string GenerateRandomSessionId()
@@ -378,63 +862,6 @@ namespace SteamHayaletKart
             }
         }
 
-        public static bool TryImportFromIdleMaster(AppConfig targetConfig, out string message)
-        {
-            message = "";
-            try
-            {
-                string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                string imeDir = Path.Combine(localAppData, "IdleMasterExtended");
-                if (!Directory.Exists(imeDir))
-                {
-                    message = "IdleMasterExtended ayar klasörü bulunamadı.";
-                    return false;
-                }
-
-                var files = Directory.GetFiles(imeDir, "user.config", SearchOption.AllDirectories)
-                                     .Select(f => new FileInfo(f))
-                                     .OrderByDescending(f => f.LastWriteTimeUtc)
-                                     .ToList();
-
-                foreach (var fi in files)
-                {
-                    var doc = new XmlDocument();
-                    doc.XmlResolver = null; // XXE sertleştirmesi
-                    doc.Load(fi.FullName);
-                    var slsNode = doc.SelectSingleNode("//setting[@name='steamLoginSecure']/value");
-                    var sidNode = doc.SelectSingleNode("//setting[@name='sessionid']/value");
-                    var urlNode = doc.SelectSingleNode("//setting[@name='myProfileURL']/value");
-
-                    string sls = slsNode != null ? slsNode.InnerText.Trim() : "";
-                    string sid = sidNode != null ? sidNode.InnerText.Trim() : "";
-                    string purl = urlNode != null ? urlNode.InnerText.Trim() : "";
-
-                    if (!string.IsNullOrEmpty(sls))
-                    {
-                        targetConfig.SteamLoginSecure = sls;
-                        if (!string.IsNullOrEmpty(sid))
-                            targetConfig.SessionId = sid;
-                        else if (string.IsNullOrEmpty(targetConfig.SessionId))
-                            targetConfig.SessionId = GenerateRandomSessionId();
-
-                        string steamId64 = ExtractSteamId64(sls);
-                        targetConfig.ProfileUrl = ValidateSteamProfileUrl(purl, steamId64);
-
-                        message = "Idle Master Extended oturumu başarıyla aktarıldı (SteamID: " + steamId64 + ").";
-                        return true;
-                    }
-                }
-
-                message = "Idle Master içinde kayıtlı aktif oturum bulunamadı.";
-                return false;
-            }
-            catch (Exception ex)
-            {
-                message = "İçe aktarma hatası: " + SanitizeErrorMessage(ex.Message);
-                return false;
-            }
-        }
-
         public class QrSessionInfo
         {
             public string ClientId { get; set; }
@@ -454,6 +881,7 @@ namespace SteamHayaletKart
             req.ContentType = "application/x-www-form-urlencoded";
             req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
             req.AllowAutoRedirect = false;
+            req.CachePolicy = new HttpRequestCachePolicy(HttpRequestCacheLevel.NoCacheNoStore);
             req.ContentLength = bodyBytes.Length;
             req.Timeout = 15000;
             req.ReadWriteTimeout = 15000;
@@ -509,6 +937,7 @@ namespace SteamHayaletKart
                 req.ContentType = "application/x-www-form-urlencoded";
                 req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
                 req.AllowAutoRedirect = false;
+                req.CachePolicy = new HttpRequestCachePolicy(HttpRequestCacheLevel.NoCacheNoStore);
                 req.ContentLength = bodyBytes.Length;
                 req.Timeout = 15000;
                 req.ReadWriteTimeout = 15000;
@@ -591,6 +1020,7 @@ namespace SteamHayaletKart
                 req.ContentType = "application/x-www-form-urlencoded";
                 req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
                 req.AllowAutoRedirect = false;
+                req.CachePolicy = new HttpRequestCachePolicy(HttpRequestCacheLevel.NoCacheNoStore);
                 req.ContentLength = bodyBytes.Length;
                 req.Timeout = 15000;
                 req.ReadWriteTimeout = 15000;
@@ -670,37 +1100,50 @@ namespace SteamHayaletKart
             if (string.IsNullOrEmpty(token))
                 throw new InvalidOperationException("steamLoginSecure içinden JWT access_token çıkarılamadı.");
 
+            // Not: Steam IAccountPrivateAppsService/GetPrivateAppList/v1 sadece GET kabul eder (POST -> HTTP 405, Allow: GET).
+            // Önbelleğe yazmayı engellemek için NoCacheNoStore uygulanır ve hata mesajları SanitizeErrorMessage ile maskelenir.
             string url = "https://api.steampowered.com/IAccountPrivateAppsService/GetPrivateAppList/v1/?access_token=" + Uri.EscapeDataString(token);
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = "GET";
             req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
             req.AllowAutoRedirect = false;
+            req.CachePolicy = new HttpRequestCachePolicy(HttpRequestCacheLevel.NoCacheNoStore);
             req.Timeout = 15000;
             req.ReadWriteTimeout = 15000;
 
-            using (var resp = (HttpWebResponse)req.GetResponse())
+            try
             {
-                string json = ReadResponseLimited(resp, 2 * 1024 * 1024);
-                var ser = new JavaScriptSerializer();
-                var root = ser.Deserialize<Dictionary<string, object>>(json);
-                object respObj, privObj, appidsObj;
-                if (root != null && root.TryGetValue("response", out respObj) && respObj is Dictionary<string, object>)
+                using (var resp = (HttpWebResponse)req.GetResponse())
                 {
-                    var rDict = (Dictionary<string, object>)respObj;
-                    if (rDict.TryGetValue("private_apps", out privObj) && privObj is Dictionary<string, object>)
+                    string json = ReadResponseLimited(resp, 2 * 1024 * 1024);
+                    var ser = new JavaScriptSerializer();
+                    var root = ser.Deserialize<Dictionary<string, object>>(json);
+                    object respObj, privObj, appidsObj;
+                    if (root != null && root.TryGetValue("response", out respObj) && respObj is Dictionary<string, object>)
                     {
-                        var pDict = (Dictionary<string, object>)privObj;
-                        if (pDict.TryGetValue("appids", out appidsObj) && appidsObj is System.Collections.IEnumerable)
+                        var rDict = (Dictionary<string, object>)respObj;
+                        if (rDict.TryGetValue("private_apps", out privObj) && privObj is Dictionary<string, object>)
                         {
-                            foreach (object item in (System.Collections.IEnumerable)appidsObj)
+                            var pDict = (Dictionary<string, object>)privObj;
+                            if (pDict.TryGetValue("appids", out appidsObj) && appidsObj is System.Collections.IEnumerable)
                             {
-                                int id;
-                                if (int.TryParse(Convert.ToString(item), out id) && id > 0)
-                                    result.Add(id);
+                                foreach (object item in (System.Collections.IEnumerable)appidsObj)
+                                {
+                                    int id;
+                                    if (int.TryParse(Convert.ToString(item), out id) && id > 0)
+                                        result.Add(id);
+                                }
                             }
                         }
                     }
                 }
+            }
+            catch (WebException wex)
+            {
+                var httpResp = wex.Response as HttpWebResponse;
+                if (httpResp != null && httpResp.StatusCode == HttpStatusCode.Unauthorized)
+                    throw;
+                throw new InvalidOperationException("Özel oyun listesi alınamadı: " + SanitizeErrorMessage(wex.Message));
             }
             return result;
         }
@@ -736,6 +1179,7 @@ namespace SteamHayaletKart
                 req.ContentType = "application/x-www-form-urlencoded";
                 req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
                 req.AllowAutoRedirect = false;
+                req.CachePolicy = new HttpRequestCachePolicy(HttpRequestCacheLevel.NoCacheNoStore);
                 req.ContentLength = bodyBytes.Length;
                 req.Timeout = 15000;
                 req.ReadWriteTimeout = 15000;
@@ -788,7 +1232,7 @@ namespace SteamHayaletKart
                     break;
 
                 if (page == 1 && (html.Contains("g_steamID = false") || (!html.Contains("badges_sheet") && html.Contains("/login/"))))
-                    throw new UnauthorizedAccessException("Steam oturum süresi dolmuş veya çerez geçersiz! 'QR Giriş' veya 'Oturum Çek' ile yeniden bağlanın.");
+                    throw new UnauthorizedAccessException("Steam oturum süresi dolmuş veya çerez geçersiz! '📱 QR Giriş' veya 'Çerez' ile yeniden bağlanın.");
 
                 if (page == 1)
                 {
@@ -916,7 +1360,7 @@ namespace SteamHayaletKart
                 {
                     string loc = resp.Headers["Location"] ?? "";
                     if (loc.IndexOf("/login/", StringComparison.OrdinalIgnoreCase) >= 0)
-                        throw new UnauthorizedAccessException("Steam oturum süresi dolmuş! 'QR Giriş' veya 'Oturum Çek' ile yeniden bağlanın.");
+                        throw new UnauthorizedAccessException("Steam oturum süresi dolmuş! '📱 QR Giriş' veya 'Çerez' ile yeniden bağlanın.");
                 }
                 return ReadResponseLimited(resp, 10 * 1024 * 1024);
             }

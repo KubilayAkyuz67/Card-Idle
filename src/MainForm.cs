@@ -22,6 +22,7 @@ namespace SteamHayaletKart
 
         private bool isFarming = false;
         private bool isRefreshing = false;
+        private bool isOrchestratingTick = false;
         private readonly bool autoStartOnLaunch = false;
 
         private int sessionInitialCards = -1;
@@ -39,8 +40,8 @@ namespace SteamHayaletKart
         private Button btnBlacklistManage;
         private Button btnWhitelist;
         private Button btnQrLogin;
-        private Button btnImportIdleMaster;
         private Button btnCookieSettings;
+        private Button btnLogoutMain;
         private DataGridView gridGames;
         private TextBox txtLog;
         private Timer refreshTimer;
@@ -67,6 +68,7 @@ namespace SteamHayaletKart
             autoStartOnLaunch = autoStart;
             appDir = AppDomain.CurrentDomain.BaseDirectory;
             storage = new StorageManager(appDir);
+            storage.OnStorageWarning += AppendLogSafe;
             config = storage.LoadConfig();
 
             // Mevcut kullanıcıda özel oyunlar zaten korumadaysa gizlilik kalkanı açık kalsın
@@ -156,7 +158,7 @@ namespace SteamHayaletKart
                 Text = "Oturum kontrol ediliyor...",
                 AutoSize = false,
                 Location = new Point(56, 16),
-                Size = new Size(275, 24),
+                Size = new Size(265, 24),
                 AutoEllipsis = true,
                 Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
                 ForeColor = accentBlue
@@ -172,23 +174,24 @@ namespace SteamHayaletKart
                 Padding = new Padding(0, 3, 0, 0)
             };
 
-            btnSettings = CreateButton("⚙️ Ayarlar", Point.Empty, new Size(96, 34), Color.FromArgb(52, 74, 98));
+            btnSettings = CreateButton("⚙️ Ayarlar", Point.Empty, new Size(94, 34), Color.FromArgb(52, 74, 98));
             btnSettings.Margin = new Padding(6, 0, 0, 0);
             btnSettings.Click += async (s, e) => await OpenSettingsDialogAsync();
+
+            btnLogoutMain = CreateButton("Oturumu Kapat", Point.Empty, new Size(112, 34), accentRed);
+            btnLogoutMain.Margin = new Padding(6, 0, 0, 0);
+            btnLogoutMain.Visible = false;
+            btnLogoutMain.Click += async (s, e) => await PerformLogoutAsync(null);
 
             btnCookieSettings = CreateButton("Çerez", Point.Empty, new Size(68, 34), Color.FromArgb(42, 71, 94));
             btnCookieSettings.Margin = new Padding(6, 0, 0, 0);
             btnCookieSettings.Click += (s, e) => OpenCookieDialog();
 
-            btnImportIdleMaster = CreateButton("Oturum Çek", Point.Empty, new Size(100, 34), Color.FromArgb(42, 71, 94));
-            btnImportIdleMaster.Margin = new Padding(6, 0, 0, 0);
-            btnImportIdleMaster.Click += async (s, e) => await ImportFromIdleMasterAsync(true);
-
             btnQrLogin = CreateButton("📱 QR Giriş", Point.Empty, new Size(104, 34), Color.FromArgb(46, 112, 168));
             btnQrLogin.Margin = new Padding(6, 0, 0, 0);
             btnQrLogin.Click += async (s, e) => await OpenQrLoginDialogAsync();
 
-            topRightFlow.Controls.AddRange(new Control[] { btnSettings, btnCookieSettings, btnImportIdleMaster, btnQrLogin });
+            topRightFlow.Controls.AddRange(new Control[] { btnSettings, btnLogoutMain, btnCookieSettings, btnQrLogin });
             pnlTop.Controls.AddRange(new Control[] { picLogo, lblAuthStatus, topRightFlow });
 
             // Clean Main Controls Bar (Normal Idle Master View)
@@ -371,17 +374,36 @@ namespace SteamHayaletKart
                     await RefreshBadgesAndOrchestrateAsync();
             };
 
-            guardWatchTimer = new Timer { Interval = 20000 };
-            guardWatchTimer.Tick += (s, e) =>
+            guardWatchTimer = new Timer { Interval = 10000 };
+            guardWatchTimer.Tick += async (s, e) =>
             {
-                if (!isFarming || isRefreshing || !config.EnablePrivacyShield) return;
-                if (config.Mode == 0 &&
-                    !IdleEngine.IsInsideNightWindow(DateTime.Now, config) &&
-                    engine.GetExposedAppIds().Count > 0)
+                if (!isFarming || isRefreshing || isOrchestratingTick) return;
+                isOrchestratingTick = true;
+                try
                 {
-                    AppendLogSafe("Sabah güvenlik saati geldi! Geçici açık özel oyunlar gizleniyor...");
-                    engine.ApplyOrchestration(config, games);
-                    RenderGrid();
+                    if (config.EnablePrivacyShield &&
+                        config.Mode == 0 &&
+                        !IdleEngine.IsInsideNightWindow(DateTime.Now, config) &&
+                        engine.GetExposedAppIds().Count > 0)
+                    {
+                        AppendLogSafe("Sabah güvenlik saati geldi! Geçici açık özel oyunlar gizleniyor...");
+                        await Task.Run(() => engine.ApplyOrchestration(config, games));
+                        RenderGrid();
+                        return;
+                    }
+
+                    if (config.IdleBehavior == 0)
+                    {
+                        bool changed = await Task.Run(() => engine.AdvanceFastModeTick(config, games));
+                        if (changed)
+                            RenderGrid();
+                        if (engine.ConsumeFastCycleRefreshRequest() && isFarming && !isRefreshing)
+                            await RefreshBadgesAndOrchestrateAsync();
+                    }
+                }
+                finally
+                {
+                    isOrchestratingTick = false;
                 }
             };
             guardWatchTimer.Start();
@@ -419,8 +441,8 @@ namespace SteamHayaletKart
             btnRefreshMain.Text = en ? "🔄 Refresh" : "🔄 Yenile";
             btnQuickPanic.Text = en ? "🚨 Panic Hide" : "🚨 Acil Gizle";
             btnSettings.Text = en ? "⚙️ Settings" : "⚙️ Ayarlar";
+            if (btnLogoutMain != null) btnLogoutMain.Text = en ? "Logout" : "Oturumu Kapat";
             btnCookieSettings.Text = en ? "Cookie" : "Çerez";
-            btnImportIdleMaster.Text = en ? "Import IME" : "Oturum Çek";
             btnQrLogin.Text = en ? "📱 QR Login" : "📱 QR Giriş";
             btnBlacklistAdd.Text = en ? "🚫 Blacklist Game" : "🚫 Bu Oyunu Kasma (Blacklist)";
             if (gridGames.Columns["Name"] != null) gridGames.Columns["Name"].HeaderText = en ? "Game Name" : "Oyun Adı";
@@ -464,14 +486,18 @@ namespace SteamHayaletKart
         {
             string sid64 = SteamClientService.ExtractSteamId64(config.SteamLoginSecure);
             string token = SteamClientService.ExtractAccessToken(config.SteamLoginSecure);
-            if (!string.IsNullOrEmpty(sid64) && !string.IsNullOrEmpty(token))
+            bool hasAuth = !string.IsNullOrEmpty(sid64) && !string.IsNullOrEmpty(token);
+            if (btnLogoutMain != null)
+                btnLogoutMain.Visible = hasAuth;
+
+            if (hasAuth)
             {
                 lblAuthStatus.Text = "✔ Steam Bağlı (" + sid64 + ")";
                 lblAuthStatus.ForeColor = Color.FromArgb(140, 214, 62);
             }
             else
             {
-                lblAuthStatus.Text = "✖ Oturum yok — 'Oturum Çek' veya 'Çerez'e basın";
+                lblAuthStatus.Text = "✖ Oturum yok — '📱 QR Giriş' veya 'Çerez'e basın";
                 lblAuthStatus.ForeColor = accentOrange;
             }
         }
@@ -479,10 +505,8 @@ namespace SteamHayaletKart
         private async Task OnFirstShownAsync()
         {
             AppendLogSafe("Uygulama hazır.");
-            if (string.IsNullOrWhiteSpace(config.SteamLoginSecure))
-            {
-                await ImportFromIdleMasterAsync(false);
-            }
+            foreach (string w in storage.DrainBufferedWarnings())
+                AppendLogSafe(w);
 
             if (!string.IsNullOrWhiteSpace(config.SteamLoginSecure))
             {
@@ -491,26 +515,6 @@ namespace SteamHayaletKart
                     await ToggleFarmingAsync();
                 else
                     await RefreshBadgesAndOrchestrateAsync();
-            }
-        }
-
-        private async Task ImportFromIdleMasterAsync(bool manualClick)
-        {
-            string msg;
-            bool ok = SteamClientService.TryImportFromIdleMaster(config, out msg);
-            if (ok)
-            {
-                storage.SaveConfig(config);
-                UpdateAuthLabel();
-                AppendLogSafe(msg);
-                if (manualClick)
-                    await RefreshBadgesAndOrchestrateAsync();
-            }
-            else
-            {
-                AppendLogSafe(msg);
-                if (manualClick)
-                    MessageBox.Show(msg, "Bilgi", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
 
@@ -542,18 +546,7 @@ namespace SteamHayaletKart
 
                 btnLogout.Click += async (s, e) =>
                 {
-                    if (isFarming) await StopFarmingInternalAsync();
-                    config.SteamLoginSecure = "";
-                    config.SessionId = "";
-                    config.ProfileUrl = "";
-                    storage.SaveConfig(config);
-                    games.Clear();
-                    sessionInitialCards = -1;
-                    sessionDroppedCards = 0;
-                    UpdateAuthLabel();
-                    RenderGrid();
-                    AppendLogSafe("Oturum kapatıldı ve yerel oturum bilgileri temizlendi.");
-                    dlg.Close();
+                    await PerformLogoutAsync(dlg);
                 };
 
                 btnSave.Click += (s, e) =>
@@ -571,9 +564,35 @@ namespace SteamHayaletKart
                 dlg.Controls.AddRange(new Control[] { l1, t1, l2, t2, l3, t3, btnLogout, btnSave, btnCancel });
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                 {
-                    var _ = RefreshBadgesAndOrchestrateAsync();
+                    var _ = RecoverAndRefreshAfterLoginAsync();
                 }
             }
+        }
+
+        private async Task RecoverAndRefreshAfterLoginAsync()
+        {
+            await Task.Run(() => engine.RecoverAnyLeftoverExposedGames(config));
+            await RefreshBadgesAndOrchestrateAsync();
+        }
+
+        private async Task PerformLogoutAsync(Form dialogToClose)
+        {
+            if (isFarming) await StopFarmingInternalAsync();
+            storage.SecureDeleteVault(config);
+            games.Clear();
+            sessionInitialCards = -1;
+            sessionDroppedCards = 0;
+            UpdateAuthLabel();
+            RenderGrid();
+            AppendLogSafe("Oturum kapatıldı ve yerel kasa (vault.dpapi) sıfırlanarak güvenli şekilde silindi.");
+            if (dialogToClose != null) dialogToClose.Close();
+            MessageBox.Show(
+                this,
+                "Yerel oturum bilgileri (vault.dpapi) sıfırlanarak güvenli şekilde silindi.\n\n" +
+                "Bilgi: Steam oturum anahtarı 24 saatliktir; sunucu tarafında hemen sonlandırmak isterseniz Steam hesap ayarlarından diğer cihazları çıkarabilirsiniz.",
+                "Oturum Kapatıldı",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
         }
 
         private async Task OpenQrLoginDialogAsync()
@@ -637,7 +656,7 @@ namespace SteamHayaletKart
                     }
                     catch (Exception ex)
                     {
-                        if (!closed) lblStatus.Text = "QR hatası: " + ex.Message;
+                        if (!closed) lblStatus.Text = "QR hatası: " + SteamClientService.SanitizeErrorMessage(ex.Message);
                     }
                 };
 
@@ -686,6 +705,7 @@ namespace SteamHayaletKart
 
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                 {
+                    await Task.Run(() => engine.RecoverAnyLeftoverExposedGames(config));
                     await RefreshBadgesAndOrchestrateAsync();
                 }
             }
@@ -913,7 +933,7 @@ namespace SteamHayaletKart
 
                 var rbFast = new RadioButton
                 {
-                    Text = "Hızlı Mod (2 saate kadar toplu, 2 saat üstü kart düşürür)",
+                    Text = "Hızlı Mod (2 saate kadar toplu, sonra 10 dk ısıtma + 40 sn geçiş)",
                     Checked = (config.IdleBehavior == 0),
                     Location = new Point(14, 24),
                     AutoSize = true,
@@ -1120,7 +1140,7 @@ namespace SteamHayaletKart
             if (isRefreshing) return;
             if (string.IsNullOrWhiteSpace(config.SteamLoginSecure))
             {
-                AppendLogSafe("Önce oturum bağlayın ('Oturum Çek' veya 'Çerez').");
+                AppendLogSafe("Önce oturum bağlayın ('📱 QR Giriş' veya 'Çerez').");
                 return;
             }
 
@@ -1237,10 +1257,11 @@ namespace SteamHayaletKart
             {
                 if (string.IsNullOrWhiteSpace(config.SteamLoginSecure))
                 {
-                    MessageBox.Show("Önce Steam oturumunu bağlamalısın ('Oturum Çek' veya 'Çerez').", "Oturum Gerekli", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show("Önce Steam oturumunu bağlamalısın ('📱 QR Giriş' veya 'Çerez').", "Oturum Gerekli", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
+                engine.ResetFastModeCycle();
                 engine.KillExternalSteamIdleProcesses();
                 isFarming = true;
                 if (config.PreventSleep)
@@ -1269,6 +1290,7 @@ namespace SteamHayaletKart
             btnStartStop.BackColor = accentGreen;
 
             await Task.Run(() => engine.EmergencyReprivateAll(config, games));
+            engine.ResetFastModeCycle();
             foreach (var g in games)
             {
                 g.IsRunning = false;
@@ -1632,12 +1654,35 @@ namespace SteamHayaletKart
 
             string runtimeDir = GetRuntimeDir();
             string appDataAppDir = Path.GetDirectoryName(runtimeDir);
-            if (Directory.Exists(appDataAppDir) && (File.GetAttributes(appDataAppDir) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidOperationException("Güvenlik engeli: SteamHayaletKart dizini bir ReparsePoint/Junction olamaz.");
+            if (!Directory.Exists(appDataAppDir))
+                Directory.CreateDirectory(appDataAppDir);
+            NativeSecurityHelper.AssertDirectoryNotReparsePoint(appDataAppDir);
+            try { NativeSecurityHelper.ApplyCurrentUserDirectoryAcl(appDataAppDir); } catch { }
+
             if (!Directory.Exists(runtimeDir))
                 Directory.CreateDirectory(runtimeDir);
-            if ((File.GetAttributes(runtimeDir) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidOperationException("Güvenlik engeli: runtime dizini bir ReparsePoint/Junction olamaz.");
+            NativeSecurityHelper.AssertDirectoryNotReparsePoint(runtimeDir);
+            try { NativeSecurityHelper.ApplyCurrentUserDirectoryAcl(runtimeDir); } catch { }
+
+            // Madde 6: HtmlAgilityPack.dll artık yalnızca bellekten yüklendiği için diskte eski kopyası varsa başlangıçta temizle
+            string legacyHap = Path.Combine(runtimeDir, "HtmlAgilityPack.dll");
+            if (File.Exists(legacyHap))
+            {
+                try
+                {
+                    if ((File.GetAttributes(legacyHap) & FileAttributes.ReparsePoint) != 0)
+                    {
+                        File.Delete(legacyHap);
+                    }
+                    else
+                    {
+                        NativeSecurityHelper.CheckExistingFileNotReparsePoint(legacyHap);
+                        File.SetAttributes(legacyHap, FileAttributes.Normal);
+                        File.Delete(legacyHap);
+                    }
+                }
+                catch { }
+            }
 
             foreach (string resName in resNames)
             {
@@ -1650,25 +1695,38 @@ namespace SteamHayaletKart
                 string targetPath = Path.GetFullPath(Path.Combine(runtimeDir, safeName));
                 string rootPrefix = Path.GetFullPath(runtimeDir) + Path.DirectorySeparatorChar;
                 if (!targetPath.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)) continue;
-                if (File.Exists(targetPath) && (File.GetAttributes(targetPath) & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidOperationException("Güvenlik engeli: Hedef dosya bir ReparsePoint/Symlink olamaz: " + safeName);
+
+                // Madde 2: Handle tabanlı ReparsePoint / Symlink doğrulaması
+                bool exists = NativeSecurityHelper.CheckExistingFileNotReparsePoint(targetPath);
 
                 using (var stream = asm.GetManifestResourceStream(resName))
                 {
                     if (stream == null) continue;
                     byte[] embeddedBytes = ReadStreamFully(stream);
 
-                    bool needWrite = !File.Exists(targetPath);
+                    bool needWrite = !exists;
                     if (!needWrite)
                     {
-                        using (var sha = System.Security.Cryptography.SHA256.Create())
+                        try
                         {
-                            string embHash = BitConverter.ToString(sha.ComputeHash(embeddedBytes));
-                            byte[] diskBytes = File.ReadAllBytes(targetPath);
-                            string diskHash = BitConverter.ToString(sha.ComputeHash(diskBytes));
-                            needWrite = !string.Equals(embHash, diskHash, StringComparison.Ordinal);
+                            using (var sha = System.Security.Cryptography.SHA256.Create())
+                            using (var fs = NativeSecurityHelper.OpenReadLockedNoReparse(targetPath))
+                            {
+                                string embHash = BitConverter.ToString(sha.ComputeHash(embeddedBytes));
+                                string diskHash = BitConverter.ToString(sha.ComputeHash(fs));
+                                needWrite = !string.Equals(embHash, diskHash, StringComparison.Ordinal);
+                            }
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            throw;
+                        }
+                        catch
+                        {
+                            needWrite = true;
                         }
                     }
+
                     if (needWrite)
                     {
                         if (string.Equals(safeName, "steam-idle.exe", StringComparison.OrdinalIgnoreCase) ||
@@ -1680,11 +1738,11 @@ namespace SteamHayaletKart
                                 try { p.Kill(); p.WaitForExit(1500); } catch { }
                             }
                         }
-                        if (File.Exists(targetPath))
-                        {
-                            File.SetAttributes(targetPath, FileAttributes.Normal);
-                        }
-                        File.WriteAllBytes(targetPath, embeddedBytes);
+                        NativeSecurityHelper.AtomicWriteProtectedFile(runtimeDir, targetPath, embeddedBytes, true);
+                    }
+                    else
+                    {
+                        try { NativeSecurityHelper.ApplyCurrentUserFileAcl(targetPath); } catch { }
                     }
                 }
             }
