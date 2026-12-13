@@ -133,7 +133,9 @@ namespace SteamHayaletKart
             if (leftover.Count == 0 || string.IsNullOrWhiteSpace(cfg.SteamLoginSecure))
                 return;
 
-            Log("Önceki oturumdan geçici açık kalmış " + leftover.Count + " oyun tespit edildi, hemen tekrar ÖZEL yapılıyor...");
+            Log(string.Format(AppLang.T(
+                "Önceki oturumdan geçici açık kalmış {0} oyun tespit edildi, hemen tekrar ÖZEL yapılıyor...",
+                "Detected {0} game(s) left temporarily public from the previous session, setting back to PRIVATE..."), leftover.Count));
             string err;
             if (SteamClientService.SetAppsPrivacy(cfg.SteamLoginSecure, leftover, true, out err))
             {
@@ -142,11 +144,13 @@ namespace SteamHayaletKart
                     temporarilyExposedApps.Clear();
                     storage.SaveGuard(temporarilyExposedApps);
                 }
-                Log("Güvenlik Kalkanı: Açık kalan tüm oyunlar başarıyla tekrar ÖZEL yapıldı.");
+                Log(AppLang.T(
+                    "Güvenlik Kalkanı: Açık kalan tüm oyunlar başarıyla tekrar ÖZEL yapıldı.",
+                    "Privacy Shield: All leftover exposed games were successfully set back to PRIVATE."));
             }
             else
             {
-                Log("UYARI: Geçici açık oyunlar gizlenirken hata oluştu: " + err);
+                Log(AppLang.T("UYARI: Geçici açık oyunlar gizlenirken hata oluştu: ", "WARNING: Failed to hide leftover public games: ") + err);
             }
         }
 
@@ -194,7 +198,7 @@ namespace SteamHayaletKart
 
                 if (!File.Exists(workerExePath))
                 {
-                    Log("HATA: steam-idle.exe bulunamadı: " + workerExePath);
+                    Log(AppLang.T("HATA: steam-idle.exe bulunamadı: ", "ERROR: steam-idle.exe not found: ") + workerExePath);
                     return false;
                 }
 
@@ -207,7 +211,7 @@ namespace SteamHayaletKart
                 }
                 catch (Exception ex)
                 {
-                    Log("GÜVENLİK ENGELİ: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                    Log(AppLang.T("GÜVENLİK ENGELİ: ", "SECURITY BLOCK: ") + SteamClientService.SanitizeErrorMessage(ex.Message));
                     return false;
                 }
 
@@ -215,7 +219,9 @@ namespace SteamHayaletKart
                 // SHA-256 doğrula ve çalışan worker süreçleri hayatta kaldığı sürece kilitleri BIRAKMA!
                 if (!EnsureAndVerifyRuntimeLocks())
                 {
-                    Log("GÜVENLİK ENGELİ: Çalışma zamanı ikili bütünlük doğrulaması başarısız! Başlatma durduruldu.");
+                    Log(AppLang.T(
+                        "GÜVENLİK ENGELİ: Çalışma zamanı ikili bütünlük doğrulaması başarısız! Başlatma durduruldu.",
+                        "SECURITY BLOCK: Runtime binary integrity check failed! Launch aborted."));
                     ReleaseRuntimeLocksIfNoRunningProcesses();
                     return false;
                 }
@@ -235,13 +241,13 @@ namespace SteamHayaletKart
                     if (proc != null)
                     {
                         runningProcesses[appId] = proc;
-                        Log("Çalıştırıldı: " + gameName + " (" + appId + ")");
+                        Log(AppLang.T("Çalıştırıldı: ", "Started: ") + gameName + " (" + appId + ")");
                         return true;
                     }
                 }
                 catch (Exception ex)
                 {
-                    Log("Başlatma hatası (" + gameName + "): " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                    Log(AppLang.T("Başlatma hatası (", "Launch error (") + gameName + "): " + SteamClientService.SanitizeErrorMessage(ex.Message));
                 }
 
                 ReleaseRuntimeLocksIfNoRunningProcesses();
@@ -406,7 +412,7 @@ namespace SteamHayaletKart
                     catch { }
                     runningProcesses.Remove(appId);
                     if (!string.IsNullOrEmpty(gameName))
-                        Log("Durduruldu: " + gameName + " (" + appId + ")");
+                        Log(AppLang.T("Durduruldu: ", "Stopped: ") + gameName + " (" + appId + ")");
                 }
                 ReleaseRuntimeLocksIfNoRunningProcesses();
             }
@@ -440,7 +446,9 @@ namespace SteamHayaletKart
                 if (!storage.SaveGuard(temporarilyExposedApps))
                 {
                     temporarilyExposedApps.Remove(game.AppId);
-                    Log("GÜVENLİK ENGELİ: Koruma kaydı diske yazılamadığı için oyun özelden çıkarılmadı.");
+                    Log(AppLang.T(
+                        "GÜVENLİK ENGELİ: Koruma kaydı diske yazılamadığı için oyun özelden çıkarılmadı.",
+                        "SECURITY BLOCK: Game was not set public because the guard file could not be written."));
                     return false;
                 }
                 if (!cfg.ProtectedPrivateApps.Contains(game.AppId))
@@ -455,7 +463,9 @@ namespace SteamHayaletKart
             {
                 game.IsCurrentlyPrivate = false;
                 game.IsTemporarilyExposed = true;
-                Log("GİZLİ KART MODU: '" + game.Name + "' kart düşürmek için geçici olarak ÖZELden çıkarıldı.");
+                Log(string.Format(AppLang.T(
+                    "GİZLİ KART MODU: '{0}' kart düşürmek için geçici olarak ÖZELden çıkarıldı.",
+                    "PRIVACY MODE: '{0}' was temporarily set public to drop cards."), game.Name));
                 return true;
             }
             else
@@ -465,7 +475,7 @@ namespace SteamHayaletKart
                     temporarilyExposedApps.Remove(game.AppId);
                     storage.SaveGuard(temporarilyExposedApps);
                 }
-                Log("Özelden çıkarma hatası (" + game.Name + "): " + err);
+                Log(AppLang.T("Özelden çıkarma hatası (", "Unprivate error (") + game.Name + "): " + err);
                 return false;
             }
         }
@@ -480,12 +490,14 @@ namespace SteamHayaletKart
                     temporarilyExposedApps.Remove(appId);
                     storage.SaveGuard(temporarilyExposedApps);
                 }
-                Log("GİZLENDİ: '" + (gameName ?? ("App " + appId)) + "' tekrar ÖZEL (Aileye Görünmez) yapıldı.");
+                Log(string.Format(AppLang.T(
+                    "GİZLENDİ: '{0}' tekrar ÖZEL (Aileye Görünmez) yapıldı.",
+                    "HIDDEN: '{0}' was set back to PRIVATE (Hidden from Family)."), gameName ?? ("App " + appId)));
                 return true;
             }
             else
             {
-                Log("UYARI - Tekrar gizleme hatası (" + (gameName ?? appId.ToString()) + "): " + err);
+                Log(AppLang.T("UYARI - Tekrar gizleme hatası (", "WARNING - Re-private error (") + (gameName ?? appId.ToString()) + "): " + err);
                 return false;
             }
         }
@@ -526,14 +538,16 @@ namespace SteamHayaletKart
                             g.IsCurrentlyPrivate = true;
                             g.IsTemporarilyExposed = false;
                             g.IsRunning = false;
-                            g.StatusText = "Gizlendi (Özel)";
+                            g.StatusText = AppLang.T("Gizlendi (Özel)", "Hidden (Private)");
                         }
                     }
-                    Log("GÜVENLİK KALKANI: Geçici açık olan " + toHide.Count + " oyun anında tekrar ÖZEL yapıldı!");
+                    Log(string.Format(AppLang.T(
+                        "GÜVENLİK KALKANI: Geçici açık olan {0} oyun anında tekrar ÖZEL yapıldı!",
+                        "PRIVACY SHIELD: {0} temporary public game(s) immediately set back to PRIVATE!"), toHide.Count));
                 }
                 else
                 {
-                    Log("KRİTİK UYARI: Toplu gizleme sırasında hata: " + err);
+                    Log(AppLang.T("KRİTİK UYARI: Toplu gizleme sırasında hata: ", "CRITICAL WARNING: Bulk hide error: ") + err);
                 }
             }
         }
@@ -588,7 +602,9 @@ namespace SteamHayaletKart
                 foreach (var g in games)
                 {
                     g.IsRunning = aliveWl.Contains(g.AppId);
-                    g.StatusText = g.IsRunning ? "Saat Kasılıyor (Whitelist)" : "Whitelist Dışı";
+                    g.StatusText = g.IsRunning
+                        ? AppLang.T("Saat Kasılıyor (Whitelist)", "Idling Hours (Whitelist)")
+                        : AppLang.T("Whitelist Dışı", "Not in Whitelist");
                 }
                 return;
             }
@@ -613,7 +629,7 @@ namespace SteamHayaletKart
                     foreach (var g in publicList.Take(maxParallel))
                     {
                         normalRunning.Add(g.AppId);
-                        g.StatusText = "Eş Zamanlı Çalışıyor";
+                        g.StatusText = AppLang.T("Eş Zamanlı Çalışıyor", "Idling Simultaneously");
                     }
                 }
                 else if (cfg.IdleBehavior == 1) // Her oyunu tek tek çalıştır
@@ -622,7 +638,7 @@ namespace SteamHayaletKart
                     {
                         var solo = publicList[0];
                         normalRunning.Add(solo.AppId);
-                        solo.StatusText = "Tekli Kart Düşürülüyor";
+                        solo.StatusText = AppLang.T("Tekli Kart Düşürülüyor", "Dropping Cards (Solo)");
                     }
                 }
                 else // 0: Hızlı Mod (2 saate kadar toplu, sonra 10 dk toplu ısıtma + 40 sn tekli geçiş döngüsü)
@@ -633,11 +649,11 @@ namespace SteamHayaletKart
                 foreach (var g in games.Where(x => !normalRunning.Contains(x.AppId)))
                 {
                     if (g.IsCurrentlyPrivate || g.IsProtectedPrivate)
-                        g.StatusText = "Atlandı (Özel Oyun)";
+                        g.StatusText = AppLang.T("Atlandı (Özel Oyun)", "Skipped (Private Game)");
                     else if (cfg.IdleOnlyPlayed && g.HoursPlayed <= 0.0)
-                        g.StatusText = "Atlandı (0 saat)";
+                        g.StatusText = AppLang.T("Atlandı (0 saat)", "Skipped (0 hrs)");
                     else
-                        g.StatusText = "Sırada Bekliyor";
+                        g.StatusText = AppLang.T("Sırada Bekliyor", "Queued");
                 }
 
                 foreach (int runId in GetRunningAppIds())
@@ -674,7 +690,7 @@ namespace SteamHayaletKart
                 if (!activeIdsInList.Contains(expId))
                 {
                     StopGameProcess(expId);
-                    ReprivateGame(cfg, expId, "Kartları Tamamlanan Oyun #" + expId);
+                    ReprivateGame(cfg, expId, AppLang.T("Kartları Tamamlanan Oyun #", "Completed Cards App #") + expId);
                 }
             }
 
@@ -704,7 +720,7 @@ namespace SteamHayaletKart
             foreach (var g in hiddenWarmup)
             {
                 desiredRunning.Add(g.AppId);
-                g.StatusText = string.Format("Gizli Baraj ({0:0.0}/{1:0.0} sa)", g.HoursPlayed, cfg.TargetHiddenHours);
+                g.StatusText = string.Format(AppLang.T("Gizli Baraj ({0:0.0}/{1:0.0} sa)", "Hidden Warmup ({0:0.0}/{1:0.0} hrs)"), g.HoursPlayed, cfg.TargetHiddenHours);
             }
 
             // B) Gece penceresindeysek (ve Tam Gizli modda değilsek) barajı geçmiş ÖZEL oyunları çalıştır:
@@ -750,12 +766,12 @@ namespace SteamHayaletKart
                         else
                         {
                             desiredRunning.Add(target.AppId);
-                            target.StatusText = "Gizli Mod: Kart Düşürülüyor";
+                            target.StatusText = AppLang.T("Gizli Mod: Kart Düşürülüyor", "Privacy Mode: Dropping Cards");
                         }
                     }
                     else
                     {
-                        target.StatusText = "Özelden Çıkarma Başarısız (Gizli Kaldı)";
+                        target.StatusText = AppLang.T("Özelden Çıkarma Başarısız (Gizli Kaldı)", "Unprivate Failed (Kept Private)");
                     }
                 }
             }
@@ -768,7 +784,9 @@ namespace SteamHayaletKart
                 foreach (var g in publicGames.Take(slotsLeft))
                 {
                     desiredRunning.Add(g.AppId);
-                    g.StatusText = g.HoursPlayed < 2.0 ? "Açık - Süre Barajı Kasılıyor" : "Açık - Kart Düşürülüyor";
+                    g.StatusText = g.HoursPlayed < 2.0
+                        ? AppLang.T("Açık - Süre Barajı Kasılıyor", "Public - Warming Up (< 2 hrs)")
+                        : AppLang.T("Açık - Kart Düşürülüyor", "Public - Dropping Cards");
                 }
             }
             else if (cfg.IdleBehavior == 0)
@@ -787,24 +805,24 @@ namespace SteamHayaletKart
                 {
                     var soloPub = publicGames[0];
                     desiredRunning.Add(soloPub.AppId);
-                    soloPub.StatusText = "Açık - Tekli Kart Düşürülüyor";
+                    soloPub.StatusText = AppLang.T("Açık - Tekli Kart Düşürülüyor", "Public - Dropping Cards (Solo)");
                 }
             }
 
             foreach (var g in games.Where(x => !desiredRunning.Contains(x.AppId)))
             {
                 if (cfg.IdleOnlyPlayed && g.HoursPlayed <= 0.0)
-                    g.StatusText = "Atlandı (0 saat)";
+                    g.StatusText = AppLang.T("Atlandı (0 saat)", "Skipped (0 hrs)");
                 else if (g.IsProtectedPrivate && g.HoursPlayed >= cfg.TargetHiddenHours && isTamGizliMod)
-                    g.StatusText = "Tam Gizli (Özelden Çıkarılmayacak)";
+                    g.StatusText = AppLang.T("Tam Gizli (Özelden Çıkarılmayacak)", "Full Private (Won't Unprivate)");
                 else if (g.IsProtectedPrivate && g.HoursPlayed >= cfg.TargetHiddenHours && !allowExposingProtected)
-                    g.StatusText = string.Format("Gece ({0:D2}:{1:D2}) Bekleniyor", cfg.NightStartHour, cfg.NightStartMinute);
+                    g.StatusText = string.Format(AppLang.T("Gece ({0:D2}:{1:D2}) Bekleniyor", "Waiting for Night ({0:D2}:{1:D2})"), cfg.NightStartHour, cfg.NightStartMinute);
                 else if (cfg.IdleBehavior == 0 && allowExposingProtected && (g.IsTemporarilyExposed || GetExposedAppIds().Contains(g.AppId)))
-                    g.StatusText = "Hızlı Mod: Geçiş Sırasında Bekliyor";
+                    g.StatusText = AppLang.T("Hızlı Mod: Geçiş Sırasında Bekliyor", "Fast Mode: Waiting in Switch Queue");
                 else if (g.IsProtectedPrivate && g.HoursPlayed >= cfg.TargetHiddenHours)
-                    g.StatusText = "Kart Sırasında (Gizli)";
+                    g.StatusText = AppLang.T("Kart Sırasında (Gizli)", "Queued for Cards (Private)");
                 else
-                    g.StatusText = "Sırada Bekliyor";
+                    g.StatusText = AppLang.T("Sırada Bekliyor", "Queued");
             }
 
             // Çalışmaması gerekenleri durdur
@@ -850,7 +868,7 @@ namespace SteamHayaletKart
                 foreach (var g in underThreshold.Take(maxSlots))
                 {
                     targetRunning.Add(g.AppId);
-                    g.StatusText = "Süre Barajı Kasılıyor (< 2 sa)";
+                    g.StatusText = AppLang.T("Süre Barajı Kasılıyor (< 2 sa)", "Warming Up (< 2 hrs)");
                 }
                 return;
             }
@@ -866,7 +884,9 @@ namespace SteamHayaletKart
             {
                 var solo = readyList[0];
                 targetRunning.Add(solo.AppId);
-                solo.StatusText = solo.IsProtectedPrivate ? "Gizli Mod: Kart Düşürülüyor (Tekli Hızlı)" : "Kart Düşürülüyor (Tekli Hızlı)";
+                solo.StatusText = solo.IsProtectedPrivate
+                    ? AppLang.T("Gizli Mod: Kart Düşürülüyor (Tekli Hızlı)", "Privacy Mode: Dropping Cards (Solo Fast)")
+                    : AppLang.T("Kart Düşürülüyor (Tekli Hızlı)", "Dropping Cards (Solo Fast)");
                 lock (fastLock)
                 {
                     fastCycleInSwitchPhase = false;
@@ -888,7 +908,9 @@ namespace SteamHayaletKart
                     if (fastPhaseStartedUtc == DateTime.MinValue)
                     {
                         fastPhaseStartedUtc = DateTime.UtcNow;
-                        Log("Hızlı Mod: " + Math.Min(maxSlots, readyList.Count) + " oyun toplu ısıtılıyor (10 dk)...");
+                        Log(string.Format(AppLang.T(
+                            "Hızlı Mod: {0} oyun toplu ısıtılıyor (10 dk)...",
+                            "Fast Mode: Bulk warming {0} game(s) (10 min)..."), Math.Min(maxSlots, readyList.Count)));
                     }
 
                     double elapsedMin = (DateTime.UtcNow - fastPhaseStartedUtc).TotalMinutes;
@@ -898,7 +920,7 @@ namespace SteamHayaletKart
                         foreach (var g in readyList.Take(maxSlots))
                         {
                             targetRunning.Add(g.AppId);
-                            g.StatusText = "Hızlı Mod: Toplu Isıtma (" + remMin + " dk)";
+                            g.StatusText = string.Format(AppLang.T("Hızlı Mod: Toplu Isıtma ({0} dk)", "Fast Mode: Bulk Warmup ({0} min)"), remMin);
                         }
                         return;
                     }
@@ -907,7 +929,9 @@ namespace SteamHayaletKart
                     fastSwitchQueue = readyList.Take(maxSlots).Select(x => x.AppId).ToList();
                     fastSwitchIndex = 0;
                     fastPhaseStartedUtc = DateTime.UtcNow;
-                    Log("Hızlı Mod: 40 sn tekli kart tetikleme geçişleri başladı...");
+                    Log(AppLang.T(
+                        "Hızlı Mod: 40 sn tekli kart tetikleme geçişleri başladı...",
+                        "Fast Mode: Started 40s solo drop-trigger switches..."));
                 }
 
                 var validIds = new HashSet<int>(readyList.Select(x => x.AppId));
@@ -928,7 +952,7 @@ namespace SteamHayaletKart
                     foreach (var g in readyList.Take(maxSlots))
                     {
                         targetRunning.Add(g.AppId);
-                        g.StatusText = "Hızlı Mod: Toplu Isıtma (10 dk)";
+                        g.StatusText = AppLang.T("Hızlı Mod: Toplu Isıtma (10 dk)", "Fast Mode: Bulk Warmup (10 min)");
                     }
                     return;
                 }
@@ -938,7 +962,9 @@ namespace SteamHayaletKart
                 var activeGame = readyList.FirstOrDefault(x => x.AppId == activeId);
                 if (activeGame != null)
                 {
-                    activeGame.StatusText = string.Format("Hızlı Mod: Kart Tetikleniyor ({0}/{1} - 40 sn)", fastSwitchIndex + 1, fastSwitchQueue.Count);
+                    activeGame.StatusText = string.Format(AppLang.T(
+                        "Hızlı Mod: Kart Tetikleniyor ({0}/{1} - 40 sn)",
+                        "Fast Mode: Triggering Drops ({0}/{1} - 40s)"), fastSwitchIndex + 1, fastSwitchQueue.Count);
                 }
             }
         }
@@ -994,7 +1020,7 @@ namespace SteamHayaletKart
 
                     if (doPulse)
                     {
-                        Log("Hızlı Mod: Kart düşürme tetiklemesi yapılıyor (" + g.Name + ")...");
+                        Log(AppLang.T("Hızlı Mod: Kart düşürme tetiklemesi yapılıyor (", "Fast Mode: Triggering card drop check (") + g.Name + ")...");
                         StopGameProcess(soloId);
                         System.Threading.Thread.Sleep(3500);
                         StartGameProcess(soloId, g.Name);

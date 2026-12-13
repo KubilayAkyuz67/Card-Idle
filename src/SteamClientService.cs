@@ -17,6 +17,21 @@ using Microsoft.Win32.SafeHandles;
 
 namespace SteamHayaletKart
 {
+    public static class AppLang
+    {
+        public static volatile bool IsEnglish = false;
+
+        public static void SetLanguage(string lang)
+        {
+            IsEnglish = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string T(string tr, string en)
+        {
+            return IsEnglish ? en : tr;
+        }
+    }
+
     public enum FarmingMode
     {
         GeceZamanliGizli = 0,  // Özel oyunlarda önce gizli 2.1 saat kas, sonra gece penceresinde TEK TEK aç -> kart düşür -> hemen gizle
@@ -130,7 +145,7 @@ namespace SteamHayaletKart
         public GameBadgeInfo()
         {
             Name = "";
-            StatusText = "Beklemede";
+            StatusText = AppLang.T("Beklemede", "Idle");
         }
     }
 
@@ -564,7 +579,7 @@ namespace SteamHayaletKart
 
             NativeSecurityHelper.AssertDirectoryNotReparsePoint(localSecureDir);
             try { NativeSecurityHelper.ApplyCurrentUserDirectoryAcl(localSecureDir); }
-            catch (Exception ex) { ReportWarning("Dizin ACL uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message)); }
+            catch (Exception ex) { ReportWarning(AppLang.T("Dizin ACL uyarısı: ", "Directory ACL warning: ") + SteamClientService.SanitizeErrorMessage(ex.Message)); }
 
             configPath = Path.Combine(localSecureDir, "settings.json");
             vaultPath = Path.Combine(localSecureDir, "vault.dpapi");
@@ -572,11 +587,11 @@ namespace SteamHayaletKart
             serializer = new JavaScriptSerializer { MaxJsonLength = 10 * 1024 * 1024 };
 
             try { NativeSecurityHelper.ApplyCurrentUserFileAcl(configPath); }
-            catch (Exception ex) { ReportWarning("Ayar ACL uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message)); }
+            catch (Exception ex) { ReportWarning(AppLang.T("Ayar ACL uyarısı: ", "Settings ACL warning: ") + SteamClientService.SanitizeErrorMessage(ex.Message)); }
             try { NativeSecurityHelper.ApplyCurrentUserFileAcl(vaultPath); }
-            catch (Exception ex) { ReportWarning("Kasa ACL uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message)); }
+            catch (Exception ex) { ReportWarning(AppLang.T("Kasa ACL uyarısı: ", "Vault ACL warning: ") + SteamClientService.SanitizeErrorMessage(ex.Message)); }
             try { NativeSecurityHelper.ApplyCurrentUserFileAcl(guardPath); }
-            catch (Exception ex) { ReportWarning("Koruma ACL uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message)); }
+            catch (Exception ex) { ReportWarning(AppLang.T("Koruma ACL uyarısı: ", "Guard ACL warning: ") + SteamClientService.SanitizeErrorMessage(ex.Message)); }
 
             try
             {
@@ -589,7 +604,7 @@ namespace SteamHayaletKart
             }
             catch (Exception ex)
             {
-                ReportWarning("Eski kasa yedeği temizlik uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                ReportWarning(AppLang.T("Eski kasa yedeği temizlik uyarısı: ", "Legacy vault backup cleanup warning: ") + SteamClientService.SanitizeErrorMessage(ex.Message));
             }
         }
 
@@ -640,7 +655,7 @@ namespace SteamHayaletKart
                 }
                 catch (Exception ex)
                 {
-                    ReportWarning("Ayar dosyası okuma uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                    ReportWarning(AppLang.T("Ayar dosyası okuma uyarısı: ", "Settings read warning: ") + SteamClientService.SanitizeErrorMessage(ex.Message));
                 }
 
                 try
@@ -661,7 +676,7 @@ namespace SteamHayaletKart
                 }
                 catch (Exception ex)
                 {
-                    ReportWarning("Şifreli kasa okuma uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                    ReportWarning(AppLang.T("Şifreli kasa okuma uyarısı: ", "Encrypted vault read warning: ") + SteamClientService.SanitizeErrorMessage(ex.Message));
                 }
 
                 if (cfg.ProtectedPrivateApps == null)
@@ -715,7 +730,7 @@ namespace SteamHayaletKart
                 }
                 catch (Exception ex)
                 {
-                    ReportWarning("Ayar kaydetme uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                    ReportWarning(AppLang.T("Ayar kaydetme uyarısı: ", "Settings save warning: ") + SteamClientService.SanitizeErrorMessage(ex.Message));
                 }
             }
         }
@@ -744,7 +759,7 @@ namespace SteamHayaletKart
                 }
                 catch (Exception ex)
                 {
-                    ReportWarning("Kasa güvenli silme uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                    ReportWarning(AppLang.T("Kasa güvenli silme uyarısı: ", "Vault secure delete warning: ") + SteamClientService.SanitizeErrorMessage(ex.Message));
                 }
             }
         }
@@ -765,7 +780,7 @@ namespace SteamHayaletKart
                 }
                 catch (Exception ex)
                 {
-                    ReportWarning("Gizlilik koruma durumu okuma uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                    ReportWarning(AppLang.T("Gizlilik koruma durumu okuma uyarısı: ", "Privacy guard read warning: ") + SteamClientService.SanitizeErrorMessage(ex.Message));
                 }
                 return new PrivacyGuardState();
             }
@@ -787,7 +802,7 @@ namespace SteamHayaletKart
                 }
                 catch (Exception ex)
                 {
-                    ReportWarning("Gizlilik koruma durumu kaydetme uyarısı: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                    ReportWarning(AppLang.T("Gizlilik koruma durumu kaydetme uyarısı: ", "Privacy guard save warning: ") + SteamClientService.SanitizeErrorMessage(ex.Message));
                     return false;
                 }
             }
@@ -854,7 +869,7 @@ namespace SteamHayaletKart
                     {
                         total += read;
                         if (total > maxBytes)
-                            throw new InvalidOperationException("Sunucu yanıtı güvenli boyut sınırını aştı.");
+                            throw new InvalidOperationException(AppLang.T("Sunucu yanıtı güvenli boyut sınırını aştı.", "Server response exceeded safe size limit."));
                         ms.Write(buffer, 0, read);
                     }
                     return Encoding.UTF8.GetString(ms.ToArray());
@@ -896,13 +911,13 @@ namespace SteamHayaletKart
                 var root = ser.Deserialize<Dictionary<string, object>>(json);
                 object respObj;
                 if (root == null || !root.TryGetValue("response", out respObj) || !(respObj is Dictionary<string, object>))
-                    throw new InvalidOperationException("Geçersiz Steam QR yanıtı.");
+                    throw new InvalidOperationException(AppLang.T("Geçersiz Steam QR yanıtı.", "Invalid Steam QR response."));
                 var r = (Dictionary<string, object>)respObj;
                 object ridObj, urlObj, intObj;
                 // JavaScriptSerializer 53-bit üstü uint64 sayıları double'a çevirip son haneleri bozabileceği için client_id ham JSON'dan Regex ile okunur!
                 var cidMatch = Regex.Match(json, @"""client_id""\s*:\s*""?(\d+)""?");
                 if (!cidMatch.Success || !r.TryGetValue("request_id", out ridObj) || !r.TryGetValue("challenge_url", out urlObj))
-                    throw new InvalidOperationException("Eksik QR oturum alanı.");
+                    throw new InvalidOperationException(AppLang.T("Eksik QR oturum alanı.", "Missing QR session field."));
                 return new QrSessionInfo
                 {
                     ClientId = cidMatch.Groups[1].Value,
@@ -913,22 +928,25 @@ namespace SteamHayaletKart
             }
         }
 
-        public static bool PollQrLogin(QrSessionInfo session, out string steamLoginSecure, out string newChallengeUrl, out string errorMsg)
+        public static bool PollQrLogin(QrSessionInfo session, out string steamLoginSecure, out string newChallengeUrl, out bool hadRemoteInteraction, out bool sessionExpired, out string errorMsg)
         {
             steamLoginSecure = "";
             newChallengeUrl = "";
+            hadRemoteInteraction = false;
+            sessionExpired = false;
             errorMsg = "";
             try
             {
                 ulong cidNum;
-                if (!ulong.TryParse(session.ClientId, out cidNum))
+                if (session == null || !ulong.TryParse(session.ClientId, out cidNum))
                 {
-                    errorMsg = "Geçersiz client_id.";
+                    errorMsg = AppLang.T("Geçersiz client_id.", "Invalid client_id.");
                     return false;
                 }
                 var ser = new JavaScriptSerializer();
                 string reqIdJson = ser.Serialize(session.RequestId);
-                string inputJson = "{\"client_id\":" + cidNum.ToString(CultureInfo.InvariantCulture) + ",\"request_id\":" + reqIdJson + "}";
+                // Steam Protobuf-JSON fixed64 alanlarını string olarak bekler; tırnaksız gönderimde uint64 >= 2^63 değerleri X-eresult=9 hatası verir.
+                string inputJson = "{\"client_id\":\"" + cidNum.ToString(CultureInfo.InvariantCulture) + "\",\"request_id\":" + reqIdJson + "}";
                 string postBody = "input_json=" + Uri.EscapeDataString(inputJson);
                 byte[] bodyBytes = Encoding.ASCII.GetBytes(postBody);
 
@@ -947,6 +965,18 @@ namespace SteamHayaletKart
 
                 using (var resp = (HttpWebResponse)req.GetResponse())
                 {
+                    string eresult = resp.Headers["X-eresult"] ?? "";
+                    if (!string.IsNullOrEmpty(eresult) && eresult != "1")
+                    {
+                        if (eresult == "27" || eresult == "9")
+                        {
+                            sessionExpired = true;
+                            return false;
+                        }
+                        errorMsg = AppLang.T("Steam QR yanıt hatası (X-eresult=", "Steam QR response error (X-eresult=") + eresult + ").";
+                        return false;
+                    }
+
                     string json = ReadResponseLimited(resp, 1024 * 1024);
                     var root = ser.Deserialize<Dictionary<string, object>>(json);
                     object respObj;
@@ -954,12 +984,20 @@ namespace SteamHayaletKart
                         return false;
                     var r = (Dictionary<string, object>)respObj;
 
+                    object hriObj;
+                    if (r.TryGetValue("had_remote_interaction", out hriObj) && hriObj is bool)
+                        hadRemoteInteraction = (bool)hriObj;
+
                     object ncuObj, atObj, rtObj;
                     if (r.TryGetValue("new_challenge_url", out ncuObj) && ncuObj != null)
                         newChallengeUrl = Convert.ToString(ncuObj);
                     var nciMatch = Regex.Match(json, @"""new_client_id""\s*:\s*""?(\d+)""?");
                     if (nciMatch.Success)
-                        session.ClientId = nciMatch.Groups[1].Value;
+                    {
+                        ulong nextCid;
+                        if (ulong.TryParse(nciMatch.Groups[1].Value, out nextCid))
+                            session.ClientId = nextCid.ToString(CultureInfo.InvariantCulture);
+                    }
 
                     string accessToken = (r.TryGetValue("access_token", out atObj) && atObj != null) ? Convert.ToString(atObj) : "";
                     string refreshToken = (r.TryGetValue("refresh_token", out rtObj) && rtObj != null) ? Convert.ToString(rtObj) : "";
@@ -973,7 +1011,7 @@ namespace SteamHayaletKart
                             accessToken = ExchangeRefreshTokenForAccessToken(refreshToken, sidFromRt, out exErr);
                             if (string.IsNullOrEmpty(accessToken) && !string.IsNullOrEmpty(exErr))
                             {
-                                errorMsg = "Token değişim hatası: " + SanitizeErrorMessage(exErr);
+                                errorMsg = AppLang.T("Token değişim hatası: ", "Token exchange error: ") + SanitizeErrorMessage(exErr);
                                 return false;
                             }
                         }
@@ -1004,12 +1042,12 @@ namespace SteamHayaletKart
             try
             {
                 ulong sid;
-                if (!ulong.TryParse(steamId64, out sid)) { err = "Geçersiz SteamID"; return ""; }
+                if (!ulong.TryParse(steamId64, out sid)) { err = AppLang.T("Geçersiz SteamID", "Invalid SteamID"); return ""; }
                 var ser = new JavaScriptSerializer();
                 string inputJson = ser.Serialize(new Dictionary<string, object>
                 {
                     { "refresh_token", refreshToken },
-                    { "steamid", sid },
+                    { "steamid", sid.ToString(CultureInfo.InvariantCulture) },
                     { "renewal_type", 1 }
                 });
                 string postBody = "input_json=" + Uri.EscapeDataString(inputJson);
@@ -1098,7 +1136,7 @@ namespace SteamHayaletKart
             var result = new HashSet<int>();
             string token = ExtractAccessToken(steamLoginSecure);
             if (string.IsNullOrEmpty(token))
-                throw new InvalidOperationException("steamLoginSecure içinden JWT access_token çıkarılamadı.");
+                throw new InvalidOperationException(AppLang.T("steamLoginSecure içinden JWT access_token çıkarılamadı.", "Could not extract JWT access_token from steamLoginSecure."));
 
             // Not: Steam IAccountPrivateAppsService/GetPrivateAppList/v1 sadece GET kabul eder (POST -> HTTP 405, Allow: GET).
             // Önbelleğe yazmayı engellemek için NoCacheNoStore uygulanır ve hata mesajları SanitizeErrorMessage ile maskelenir.
@@ -1143,7 +1181,7 @@ namespace SteamHayaletKart
                 var httpResp = wex.Response as HttpWebResponse;
                 if (httpResp != null && httpResp.StatusCode == HttpStatusCode.Unauthorized)
                     throw;
-                throw new InvalidOperationException("Özel oyun listesi alınamadı: " + SanitizeErrorMessage(wex.Message));
+                throw new InvalidOperationException(AppLang.T("Özel oyun listesi alınamadı: ", "Failed to fetch private game list: ") + SanitizeErrorMessage(wex.Message));
             }
             return result;
         }
@@ -1157,7 +1195,7 @@ namespace SteamHayaletKart
             string token = ExtractAccessToken(steamLoginSecure);
             if (string.IsNullOrEmpty(token))
             {
-                errorMsg = "Geçerli access_token bulunamadı.";
+                errorMsg = AppLang.T("Geçerli access_token bulunamadı.", "Valid access_token not found.");
                 return false;
             }
 
@@ -1214,7 +1252,7 @@ namespace SteamHayaletKart
             string baseUrl = ValidateSteamProfileUrl(cfg.ProfileUrl, steamId64);
 
             if (string.IsNullOrEmpty(baseUrl))
-                throw new InvalidOperationException("Geçerli Steam Profil URL veya SteamID64 bulunamadı.");
+                throw new InvalidOperationException(AppLang.T("Geçerli Steam Profil URL veya SteamID64 bulunamadı.", "Valid Steam Profile URL or SteamID64 not found."));
 
             string sessionId = !string.IsNullOrWhiteSpace(cfg.SessionId)
                 ? cfg.SessionId.Trim()
@@ -1232,7 +1270,9 @@ namespace SteamHayaletKart
                     break;
 
                 if (page == 1 && (html.Contains("g_steamID = false") || (!html.Contains("badges_sheet") && html.Contains("/login/"))))
-                    throw new UnauthorizedAccessException("Steam oturum süresi dolmuş veya çerez geçersiz! '📱 QR Giriş' veya 'Çerez' ile yeniden bağlanın.");
+                    throw new UnauthorizedAccessException(AppLang.T(
+                        "Steam oturum süresi dolmuş veya çerez geçersiz! '📱 QR Giriş' veya 'Çerez' ile yeniden bağlanın.",
+                        "Steam session expired or cookie is invalid! Reconnect using '📱 QR Login' or 'Cookie'."));
 
                 if (page == 1)
                 {
@@ -1360,7 +1400,9 @@ namespace SteamHayaletKart
                 {
                     string loc = resp.Headers["Location"] ?? "";
                     if (loc.IndexOf("/login/", StringComparison.OrdinalIgnoreCase) >= 0)
-                        throw new UnauthorizedAccessException("Steam oturum süresi dolmuş! '📱 QR Giriş' veya 'Çerez' ile yeniden bağlanın.");
+                        throw new UnauthorizedAccessException(AppLang.T(
+                            "Steam oturum süresi dolmuş! '📱 QR Giriş' veya 'Çerez' ile yeniden bağlanın.",
+                            "Steam session expired! Reconnect using '📱 QR Login' or 'Cookie'."));
                 }
                 return ReadResponseLimited(resp, 10 * 1024 * 1024);
             }

@@ -30,6 +30,7 @@ namespace SteamHayaletKart
 
         // UI Controls
         private Label lblAuthStatus;
+        private Label lblSearch;
         private Label lblSummaryStats;
         private TextBox txtSearch;
         private Button btnStartStop;
@@ -39,9 +40,20 @@ namespace SteamHayaletKart
         private Button btnBlacklistAdd;
         private Button btnBlacklistManage;
         private Button btnWhitelist;
+        private Button btnMinimizeTray;
         private Button btnQrLogin;
         private Button btnCookieSettings;
         private Button btnLogoutMain;
+        private ToolStripMenuItem miPriority;
+        private ToolStripMenuItem miWhitelist;
+        private ToolStripMenuItem miBadgePage;
+        private ToolStripMenuItem miBlacklist;
+        private ToolStripMenuItem miSetPrivate;
+        private ToolStripMenuItem miSetPublic;
+        private ToolStripMenuItem miRefreshGrid;
+        private ToolStripMenuItem miTrayShow;
+        private ToolStripMenuItem miTrayPanic;
+        private ToolStripMenuItem miTrayExit;
         private DataGridView gridGames;
         private TextBox txtLog;
         private Timer refreshTimer;
@@ -70,6 +82,7 @@ namespace SteamHayaletKart
             storage = new StorageManager(appDir);
             storage.OnStorageWarning += AppendLogSafe;
             config = storage.LoadConfig();
+            AppLang.SetLanguage(config.Language);
 
             // Mevcut kullanıcıda özel oyunlar zaten korumadaysa gizlilik kalkanı açık kalsın
             if (config.ProtectedPrivateApps != null && config.ProtectedPrivateApps.Count > 0)
@@ -105,7 +118,7 @@ namespace SteamHayaletKart
 
         private void InitializeUi()
         {
-            string adminTag = IsRunningAsAdmin() ? " [Yönetici]" : "";
+            string adminTag = IsRunningAsAdmin() ? AppLang.T(" [Yönetici]", " [Admin]") : "";
             this.Text = "CardIdle" + adminTag;
             this.Size = new Size(880, 680);
             this.MinimumSize = new Size(740, 540);
@@ -155,7 +168,7 @@ namespace SteamHayaletKart
 
             lblAuthStatus = new Label
             {
-                Text = "Oturum kontrol ediliyor...",
+                Text = AppLang.T("Oturum kontrol ediliyor...", "Checking session..."),
                 AutoSize = false,
                 Location = new Point(56, 16),
                 Size = new Size(265, 24),
@@ -216,11 +229,11 @@ namespace SteamHayaletKart
             btnQuickPanic.Visible = false;
             btnQuickPanic.Click += (s, e) => ExecutePanicHide();
 
-            var lblSearch = new Label { Text = "🔍 Ara:", Location = new Point(422, 21), AutoSize = true, ForeColor = fgText };
+            lblSearch = new Label { Text = "🔍 Ara:", Location = new Point(418, 21), AutoSize = true, ForeColor = fgText };
             txtSearch = new TextBox
             {
-                Location = new Point(474, 18),
-                Size = new Size(140, 26),
+                Location = new Point(486, 18),
+                Size = new Size(128, 26),
                 BackColor = bgInput,
                 ForeColor = fgText,
                 BorderStyle = BorderStyle.FixedSingle
@@ -229,7 +242,7 @@ namespace SteamHayaletKart
 
             lblSummaryStats = new Label
             {
-                Text = "Hazır.",
+                Text = AppLang.T("Hazır.", "Ready."),
                 Location = new Point(622, 21),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
@@ -259,7 +272,7 @@ namespace SteamHayaletKart
             btnWhitelist = CreateButton("⏱️ Whitelist (0)", new Point(371, 8), new Size(135, 32), Color.FromArgb(48, 82, 92));
             btnWhitelist.Click += async (s, e) => await OpenWhitelistDialogAsync();
 
-            var btnMinimizeTray = CreateButton("Tepsiye Gizle", new Point(734, 8), new Size(120, 32), Color.FromArgb(42, 55, 70));
+            btnMinimizeTray = CreateButton("Tepsiye Gizle", new Point(734, 8), new Size(120, 32), Color.FromArgb(42, 55, 70));
             btnMinimizeTray.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnMinimizeTray.Click += (s, e) => HideToTray();
 
@@ -326,16 +339,23 @@ namespace SteamHayaletKart
             gridGames.Columns.Add(new DataGridViewTextBoxColumn { Name = "Status", HeaderText = "Durum", FillWeight = 33 });
 
             var gridMenu = new ContextMenuStrip();
-            gridMenu.Items.Add("⚡ Öncelikli Kas (Sıradaki Yap)", null, async (s, e) => await TogglePrioritySelectedAsync());
-            gridMenu.Items.Add("✅ Whitelist'e Ekle / Çıkar", null, async (s, e) => await ToggleWhitelistSelectedAsync());
-            gridMenu.Items.Add("🌐 Steam Rozet Sayfasını Aç", null, (s, e) => OpenSelectedBadgePage());
-            gridMenu.Items.Add(new ToolStripSeparator());
-            gridMenu.Items.Add("🚫 Bu Oyunu Kasma (Kara Listeye Ekle)", null, async (s, e) => await AddSelectedToBlacklistAsync());
-            gridMenu.Items.Add(new ToolStripSeparator());
-            gridMenu.Items.Add("🔒 Seçilileri ÖZEL Yap (Aileden Gizle)", null, async (s, e) => await ManualSetPrivacySelectedAsync(true));
-            gridMenu.Items.Add("🌐 Seçilileri ÖZELDEN ÇIKAR (Açık Yap)", null, async (s, e) => await ManualSetPrivacySelectedAsync(false));
-            gridMenu.Items.Add(new ToolStripSeparator());
-            gridMenu.Items.Add("🔄 Rozetleri Yenile", null, async (s, e) => await RefreshBadgesAndOrchestrateAsync());
+            miPriority = new ToolStripMenuItem("⚡ Öncelikli Kas (Sıradaki Yap)", null, async (s, e) => await TogglePrioritySelectedAsync());
+            miWhitelist = new ToolStripMenuItem("✅ Whitelist'e Ekle / Çıkar", null, async (s, e) => await ToggleWhitelistSelectedAsync());
+            miBadgePage = new ToolStripMenuItem("🌐 Steam Rozet Sayfasını Aç", null, (s, e) => OpenSelectedBadgePage());
+            miBlacklist = new ToolStripMenuItem("🚫 Bu Oyunu Kasma (Kara Listeye Ekle)", null, async (s, e) => await AddSelectedToBlacklistAsync());
+            miSetPrivate = new ToolStripMenuItem("🔒 Seçilileri ÖZEL Yap (Aileden Gizle)", null, async (s, e) => await ManualSetPrivacySelectedAsync(true));
+            miSetPublic = new ToolStripMenuItem("🌐 Seçilileri ÖZELDEN ÇIKAR (Açık Yap)", null, async (s, e) => await ManualSetPrivacySelectedAsync(false));
+            miRefreshGrid = new ToolStripMenuItem("🔄 Rozetleri Yenile", null, async (s, e) => await RefreshBadgesAndOrchestrateAsync());
+            gridMenu.Items.AddRange(new ToolStripItem[]
+            {
+                miPriority, miWhitelist, miBadgePage,
+                new ToolStripSeparator(),
+                miBlacklist,
+                new ToolStripSeparator(),
+                miSetPrivate, miSetPublic,
+                new ToolStripSeparator(),
+                miRefreshGrid
+            });
             gridGames.ContextMenuStrip = gridMenu;
             gridGames.CellMouseDown += (s, e) =>
             {
@@ -359,10 +379,13 @@ namespace SteamHayaletKart
                 Visible = true
             };
             var trayMenu = new ContextMenuStrip();
-            trayMenu.Items.Add("Pencereyi Göster", null, (s, e) => ShowFromTray());
-            trayMenu.Items.Add("🚨 Acil Gizle (Panik)", null, (s, e) => ExecutePanicHide());
-            trayMenu.Items.Add(new ToolStripSeparator());
-            trayMenu.Items.Add("Çıkış", null, (s, e) => this.Close());
+            miTrayShow = new ToolStripMenuItem("Pencereyi Göster", null, (s, e) => ShowFromTray());
+            miTrayPanic = new ToolStripMenuItem("🚨 Acil Gizle (Panik)", null, (s, e) => ExecutePanicHide());
+            miTrayExit = new ToolStripMenuItem("Çıkış", null, (s, e) => this.Close());
+            trayMenu.Items.AddRange(new ToolStripItem[]
+            {
+                miTrayShow, miTrayPanic, new ToolStripSeparator(), miTrayExit
+            });
             trayIcon.ContextMenuStrip = trayMenu;
             trayIcon.DoubleClick += (s, e) => ShowFromTray();
 
@@ -386,7 +409,9 @@ namespace SteamHayaletKart
                         !IdleEngine.IsInsideNightWindow(DateTime.Now, config) &&
                         engine.GetExposedAppIds().Count > 0)
                     {
-                        AppendLogSafe("Sabah güvenlik saati geldi! Geçici açık özel oyunlar gizleniyor...");
+                        AppendLogSafe(AppLang.T(
+                            "Sabah güvenlik saati geldi! Geçici açık özel oyunlar gizleniyor...",
+                            "Morning safety time reached! Hiding temporary public private games..."));
                         await Task.Run(() => engine.ApplyOrchestration(config, games));
                         RenderGrid();
                         return;
@@ -436,22 +461,45 @@ namespace SteamHayaletKart
 
         private void ApplyLanguageUi()
         {
-            bool en = string.Equals(config.Language, "en", StringComparison.OrdinalIgnoreCase);
-            btnStartStop.Text = isFarming ? (en ? "⏹ STOP" : "⏹ DURDUR") : (en ? "▶ START" : "▶ BAŞLAT");
-            btnRefreshMain.Text = en ? "🔄 Refresh" : "🔄 Yenile";
-            btnQuickPanic.Text = en ? "🚨 Panic Hide" : "🚨 Acil Gizle";
-            btnSettings.Text = en ? "⚙️ Settings" : "⚙️ Ayarlar";
-            if (btnLogoutMain != null) btnLogoutMain.Text = en ? "Logout" : "Oturumu Kapat";
-            btnCookieSettings.Text = en ? "Cookie" : "Çerez";
-            btnQrLogin.Text = en ? "📱 QR Login" : "📱 QR Giriş";
-            btnBlacklistAdd.Text = en ? "🚫 Blacklist Game" : "🚫 Bu Oyunu Kasma (Blacklist)";
+            AppLang.SetLanguage(config.Language);
+            bool en = AppLang.IsEnglish;
+            this.Text = "CardIdle" + (IsRunningAsAdmin() ? AppLang.T(" [Yönetici]", " [Admin]") : "");
+            btnStartStop.Text = isFarming ? AppLang.T("⏹ DURDUR", "⏹ STOP") : AppLang.T("▶ BAŞLAT", "▶ START");
+            btnRefreshMain.Text = isRefreshing ? AppLang.T("⏳ Taranıyor...", "⏳ Scanning...") : AppLang.T("🔄 Yenile", "🔄 Refresh");
+            btnQuickPanic.Text = AppLang.T("🚨 Acil Gizle", "🚨 Panic Hide");
+            btnSettings.Text = AppLang.T("⚙️ Ayarlar", "⚙️ Settings");
+            if (btnLogoutMain != null) btnLogoutMain.Text = AppLang.T("Oturumu Kapat", "Logout");
+            btnCookieSettings.Text = AppLang.T("Çerez", "Cookie");
+            btnQrLogin.Text = AppLang.T("📱 QR Giriş", "📱 QR Login");
+            if (lblSearch != null) lblSearch.Text = AppLang.T("🔍 Ara:", "🔍 Search:");
+            btnBlacklistAdd.Text = AppLang.T("🚫 Bu Oyunu Kasma (Blacklist)", "🚫 Blacklist Game");
+            if (btnMinimizeTray != null) btnMinimizeTray.Text = AppLang.T("Tepsiye Gizle", "Hide to Tray");
             if (gridGames.Columns["Name"] != null) gridGames.Columns["Name"].HeaderText = en ? "Game Name" : "Oyun Adı";
             if (gridGames.Columns["Privacy"] != null) gridGames.Columns["Privacy"].HeaderText = en ? "Privacy" : "Gizlilik";
             if (gridGames.Columns["Hours"] != null) gridGames.Columns["Hours"].HeaderText = en ? "Hours" : "Saat";
             if (gridGames.Columns["Cards"] != null) gridGames.Columns["Cards"].HeaderText = en ? "Cards Left" : "Kalan Kart";
             if (gridGames.Columns["Status"] != null) gridGames.Columns["Status"].HeaderText = en ? "Status" : "Durum";
+            if (miPriority != null) miPriority.Text = AppLang.T("⚡ Öncelikli Kas (Sıradaki Yap)", "⚡ Prioritize (Idle Next)");
+            if (miWhitelist != null) miWhitelist.Text = AppLang.T("✅ Whitelist'e Ekle / Çıkar", "✅ Add / Remove Whitelist");
+            if (miBadgePage != null) miBadgePage.Text = AppLang.T("🌐 Steam Rozet Sayfasını Aç", "🌐 Open Steam Badge Page");
+            if (miBlacklist != null) miBlacklist.Text = AppLang.T("🚫 Bu Oyunu Kasma (Kara Listeye Ekle)", "🚫 Skip This Game (Blacklist)");
+            if (miSetPrivate != null) miSetPrivate.Text = AppLang.T("🔒 Seçilileri ÖZEL Yap (Aileden Gizle)", "🔒 Set Selected PRIVATE (Hide from Family)");
+            if (miSetPublic != null) miSetPublic.Text = AppLang.T("🌐 Seçilileri ÖZELDEN ÇIKAR (Açık Yap)", "🌐 Set Selected PUBLIC (Unprivate)");
+            if (miRefreshGrid != null) miRefreshGrid.Text = AppLang.T("🔄 Rozetleri Yenile", "🔄 Refresh Badges");
+            if (miTrayShow != null) miTrayShow.Text = AppLang.T("Pencereyi Göster", "Show Window");
+            if (miTrayPanic != null) miTrayPanic.Text = AppLang.T("🚨 Acil Gizle (Panik)", "🚨 Panic Hide");
+            if (miTrayExit != null) miTrayExit.Text = AppLang.T("Çıkış", "Exit");
             UpdateBlacklistButtonLabel();
             UpdateWhitelistButtonLabel();
+            UpdateAuthLabel();
+            foreach (var g in games)
+            {
+                if (g.StatusText == "Beklemede" || g.StatusText == "Idle")
+                    g.StatusText = AppLang.T("Beklemede", "Idle");
+                else if (g.StatusText == "Durduruldu" || g.StatusText == "Stopped")
+                    g.StatusText = AppLang.T("Durduruldu", "Stopped");
+            }
+            RenderGrid();
         }
 
         private void UpdatePrivacyUiVisibility()
@@ -492,19 +540,21 @@ namespace SteamHayaletKart
 
             if (hasAuth)
             {
-                lblAuthStatus.Text = "✔ Steam Bağlı (" + sid64 + ")";
+                lblAuthStatus.Text = AppLang.T("✔ Steam Bağlı (" + sid64 + ")", "✔ Steam Connected (" + sid64 + ")");
                 lblAuthStatus.ForeColor = Color.FromArgb(140, 214, 62);
             }
             else
             {
-                lblAuthStatus.Text = "✖ Oturum yok — '📱 QR Giriş' veya 'Çerez'e basın";
+                lblAuthStatus.Text = AppLang.T(
+                    "✖ Oturum yok — '📱 QR Giriş' veya 'Çerez'e basın",
+                    "✖ Not signed in — click '📱 QR Login' or 'Cookie'");
                 lblAuthStatus.ForeColor = accentOrange;
             }
         }
 
         private async Task OnFirstShownAsync()
         {
-            AppendLogSafe("Uygulama hazır.");
+            AppendLogSafe(AppLang.T("Uygulama hazır.", "Application ready."));
             foreach (string w in storage.DrainBufferedWarnings())
                 AppendLogSafe(w);
 
@@ -522,7 +572,7 @@ namespace SteamHayaletKart
         {
             using (var dlg = new Form())
             {
-                dlg.Text = "Steam Oturum Çerezleri";
+                dlg.Text = AppLang.T("Steam Oturum Çerezleri", "Steam Session Cookies");
                 dlg.Size = new Size(540, 240);
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -534,15 +584,15 @@ namespace SteamHayaletKart
                 var l1 = new Label { Text = "steamLoginSecure:", Location = new Point(16, 20), AutoSize = true };
                 var t1 = new TextBox { Text = config.SteamLoginSecure, Location = new Point(145, 17), Size = new Size(365, 26), BackColor = bgInput, ForeColor = fgText, UseSystemPasswordChar = true };
 
-                var l2 = new Label { Text = "sessionid (opsiyonel):", Location = new Point(16, 60), AutoSize = true };
+                var l2 = new Label { Text = AppLang.T("sessionid (opsiyonel):", "sessionid (optional):"), Location = new Point(16, 60), AutoSize = true };
                 var t2 = new TextBox { Text = config.SessionId, Location = new Point(145, 57), Size = new Size(365, 26), BackColor = bgInput, ForeColor = fgText, UseSystemPasswordChar = true };
 
-                var l3 = new Label { Text = "Profil URL (opsiyonel):", Location = new Point(16, 100), AutoSize = true };
+                var l3 = new Label { Text = AppLang.T("Profil URL (opsiyonel):", "Profile URL (optional):"), Location = new Point(16, 100), AutoSize = true };
                 var t3 = new TextBox { Text = config.ProfileUrl, Location = new Point(145, 97), Size = new Size(365, 26), BackColor = bgInput, ForeColor = fgText };
 
-                var btnLogout = CreateButton("Oturumu Kapat", new Point(16, 148), new Size(135, 34), accentRed);
-                var btnSave = CreateButton("Kaydet", new Point(315, 148), new Size(92, 34), accentGreen);
-                var btnCancel = CreateButton("İptal", new Point(418, 148), new Size(92, 34), Color.FromArgb(65, 75, 88));
+                var btnLogout = CreateButton(AppLang.T("Oturumu Kapat", "Logout"), new Point(16, 148), new Size(135, 34), accentRed);
+                var btnSave = CreateButton(AppLang.T("Kaydet", "Save"), new Point(315, 148), new Size(92, 34), accentGreen);
+                var btnCancel = CreateButton(AppLang.T("İptal", "Cancel"), new Point(418, 148), new Size(92, 34), Color.FromArgb(65, 75, 88));
 
                 btnLogout.Click += async (s, e) =>
                 {
@@ -584,13 +634,18 @@ namespace SteamHayaletKart
             sessionDroppedCards = 0;
             UpdateAuthLabel();
             RenderGrid();
-            AppendLogSafe("Oturum kapatıldı ve yerel kasa (vault.dpapi) sıfırlanarak güvenli şekilde silindi.");
+            AppendLogSafe(AppLang.T(
+                "Oturum kapatıldı ve yerel kasa (vault.dpapi) sıfırlanarak güvenli şekilde silindi.",
+                "Signed out and local vault (vault.dpapi) was securely zeroed and deleted."));
             if (dialogToClose != null) dialogToClose.Close();
             MessageBox.Show(
                 this,
-                "Yerel oturum bilgileri (vault.dpapi) sıfırlanarak güvenli şekilde silindi.\n\n" +
-                "Bilgi: Steam oturum anahtarı 24 saatliktir; sunucu tarafında hemen sonlandırmak isterseniz Steam hesap ayarlarından diğer cihazları çıkarabilirsiniz.",
-                "Oturum Kapatıldı",
+                AppLang.T(
+                    "Yerel oturum bilgileri (vault.dpapi) sıfırlanarak güvenli şekilde silindi.\n\n" +
+                    "Bilgi: Steam oturum anahtarı 24 saatliktir; sunucu tarafında hemen sonlandırmak isterseniz Steam hesap ayarlarından diğer cihazları çıkarabilirsiniz.",
+                    "Local session credentials (vault.dpapi) were securely zeroed and deleted.\n\n" +
+                    "Note: Steam access tokens expire in 24 hours; to revoke server-side immediately, deauthorize other devices in Steam Account Settings."),
+                AppLang.T("Oturum Kapatıldı", "Logged Out"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
         }
@@ -599,8 +654,8 @@ namespace SteamHayaletKart
         {
             using (var dlg = new Form())
             {
-                dlg.Text = "Steam Mobil QR ile Giriş";
-                dlg.Size = new Size(360, 420);
+                dlg.Text = AppLang.T("Steam Mobil QR ile Giriş", "Sign in with Steam Mobile QR");
+                dlg.Size = new Size(380, 472);
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.MaximizeBox = false;
@@ -610,65 +665,121 @@ namespace SteamHayaletKart
 
                 var lblTop = new Label
                 {
-                    Text = "Telefonundaki Steam uygulamasını açıp QR kodu okut:",
-                    Location = new Point(16, 14),
-                    Size = new Size(315, 36),
+                    Text = AppLang.T(
+                        "Telefonundaki Steam uygulamasını açıp QR kodu okut:",
+                        "Open the Steam Mobile app on your phone and scan this QR code:"),
+                    Location = new Point(16, 12),
+                    Size = new Size(332, 34),
                     TextAlign = ContentAlignment.MiddleCenter,
                     Font = new Font("Segoe UI", 9.5F, FontStyle.Bold)
                 };
 
                 var picQr = new PictureBox
                 {
-                    Location = new Point(45, 56),
-                    Size = new Size(256, 256),
-                    SizeMode = PictureBoxSizeMode.Zoom,
+                    Location = new Point(42, 52),
+                    Size = new Size(280, 280),
+                    SizeMode = PictureBoxSizeMode.CenterImage,
                     BackColor = Color.White
                 };
 
                 var lblStatus = new Label
                 {
-                    Text = "QR kodu oluşturuluyor...",
-                    Location = new Point(16, 322),
-                    Size = new Size(315, 24),
+                    Text = AppLang.T("QR kodu oluşturuluyor...", "Generating QR code..."),
+                    Location = new Point(16, 340),
+                    Size = new Size(332, 36),
                     TextAlign = ContentAlignment.MiddleCenter,
                     ForeColor = accentBlue
                 };
 
-                var btnCancel = CreateButton("İptal", new Point(125, 350), new Size(96, 32), Color.FromArgb(65, 75, 88));
+                var btnRefreshQr = CreateButton(AppLang.T("Yeni QR", "New QR"), new Point(74, 384), new Size(102, 32), Color.FromArgb(46, 108, 178));
+                var btnCancel = CreateButton(AppLang.T("İptal", "Cancel"), new Point(188, 384), new Size(102, 32), Color.FromArgb(65, 75, 88));
                 btnCancel.Click += (s, e) => dlg.Close();
 
-                dlg.Controls.AddRange(new Control[] { lblTop, picQr, lblStatus, btnCancel });
+                dlg.Controls.AddRange(new Control[] { lblTop, picQr, lblStatus, btnRefreshQr, btnCancel });
 
                 SteamClientService.QrSessionInfo qrSession = null;
-                var pollTimer = new Timer { Interval = 1500 };
+                var pollTimer = new Timer { Interval = 3000 };
                 bool closed = false;
-                dlg.FormClosing += (s, e) => { closed = true; pollTimer.Stop(); pollTimer.Dispose(); };
+                int qrGeneration = 0;
+                int autoRefreshCount = 0;
+                int consecutiveErrors = 0;
 
-                dlg.Shown += async (s, e) =>
+                Action<string> setQrImage = url =>
                 {
+                    var oldImg = picQr.Image;
+                    picQr.Image = SimpleQrEncoder.GenerateFittedBitmap(url, 280, 4);
+                    if (oldImg != null) oldImg.Dispose();
+                };
+
+                dlg.FormClosing += (s, e) =>
+                {
+                    closed = true;
+                    pollTimer.Stop();
+                    pollTimer.Dispose();
+                    if (picQr.Image != null)
+                    {
+                        var img = picQr.Image;
+                        picQr.Image = null;
+                        img.Dispose();
+                    }
+                };
+
+                Func<string, Task> startNewQrSessionAsync = async statusBanner =>
+                {
+                    int myGen = ++qrGeneration;
+                    pollTimer.Stop();
+                    consecutiveErrors = 0;
+                    btnRefreshQr.Enabled = false;
+                    lblStatus.ForeColor = accentBlue;
+                    lblStatus.Text = string.IsNullOrEmpty(statusBanner)
+                        ? AppLang.T("Yeni QR kodu oluşturuluyor...", "Generating new QR code...")
+                        : statusBanner;
                     try
                     {
-                        qrSession = await Task.Run(() => SteamClientService.BeginQrLogin());
-                        if (closed) return;
-                        picQr.Image = SimpleQrEncoder.GenerateBitmap(qrSession.ChallengeUrl, 6, 3);
-                        lblStatus.Text = "Telefondan onay bekleniyor...";
+                        var nextSession = await Task.Run(() => SteamClientService.BeginQrLogin());
+                        if (closed || myGen != qrGeneration) return;
+                        qrSession = nextSession;
+                        setQrImage(qrSession.ChallengeUrl);
+                        int baseMs = Math.Max(2000, Math.Min((qrSession.IntervalSeconds > 0 ? qrSession.IntervalSeconds : 5) * 1000, 3000));
+                        pollTimer.Interval = baseMs;
+                        lblStatus.ForeColor = accentBlue;
+                        lblStatus.Text = string.IsNullOrEmpty(statusBanner)
+                            ? AppLang.T("Telefondan onay bekleniyor...", "Waiting for phone approval...")
+                            : (statusBanner + AppLang.T("\nTelefondan okutup onayla.", "\nScan and approve on your phone."));
+                        btnRefreshQr.Enabled = true;
                         pollTimer.Start();
                     }
                     catch (Exception ex)
                     {
-                        if (!closed) lblStatus.Text = "QR hatası: " + SteamClientService.SanitizeErrorMessage(ex.Message);
+                        if (!closed && myGen == qrGeneration)
+                        {
+                            btnRefreshQr.Enabled = true;
+                            lblStatus.ForeColor = accentRed;
+                            lblStatus.Text = AppLang.T("QR hatası: ", "QR error: ") + SteamClientService.SanitizeErrorMessage(ex.Message);
+                        }
                     }
                 };
+
+                btnRefreshQr.Click += async (s, e) =>
+                {
+                    autoRefreshCount = 0;
+                    await startNewQrSessionAsync(null);
+                };
+
+                dlg.Shown += async (s, e) => await startNewQrSessionAsync(null);
 
                 pollTimer.Tick += async (s, e) =>
                 {
                     if (qrSession == null || closed) return;
+                    int myGen = qrGeneration;
+                    SteamClientService.QrSessionInfo activeSession = qrSession;
                     pollTimer.Stop();
                     try
                     {
                         string sls = "", newUrl = "", err = "";
-                        bool loggedIn = await Task.Run(() => SteamClientService.PollQrLogin(qrSession, out sls, out newUrl, out err));
-                        if (closed) return;
+                        bool hadRemote = false, expired = false;
+                        bool loggedIn = await Task.Run(() => SteamClientService.PollQrLogin(activeSession, out sls, out newUrl, out hadRemote, out expired, out err));
+                        if (closed || myGen != qrGeneration) return;
 
                         if (loggedIn && !string.IsNullOrEmpty(sls))
                         {
@@ -679,27 +790,86 @@ namespace SteamHayaletKart
                             config.ProfileUrl = "https://steamcommunity.com/profiles/" + sid64;
                             storage.SaveConfig(config);
                             UpdateAuthLabel();
-                            AppendLogSafe("QR ile Steam girişi başarılı! (SteamID: " + sid64 + ")");
+                            AppendLogSafe(AppLang.T("QR ile Steam girişi başarılı! (SteamID: ", "Steam QR login succeeded! (SteamID: ") + sid64 + ")");
                             dlg.DialogResult = DialogResult.OK;
                             dlg.Close();
                             return;
                         }
+
+                        if (expired)
+                        {
+                            if (autoRefreshCount < 5)
+                            {
+                                autoRefreshCount++;
+                                await startNewQrSessionAsync(AppLang.T("QR süresi doldu, yeni QR oluşturuldu...", "QR expired, generated a new QR..."));
+                            }
+                            else
+                            {
+                                lblStatus.ForeColor = Color.FromArgb(245, 194, 66);
+                                lblStatus.Text = AppLang.T(
+                                    "QR süresi doldu. Devam etmek için 'Yeni QR' butonuna bas.",
+                                    "QR expired. Click 'New QR' to continue.");
+                            }
+                            return;
+                        }
+
                         if (!string.IsNullOrEmpty(err))
                         {
-                            lblStatus.Text = "Hata: " + SteamClientService.SanitizeErrorMessage(err);
-                            return; // Kalıcı hata durumunda sonsuz polling yapma
+                            consecutiveErrors++;
+                            if (consecutiveErrors < 3)
+                            {
+                                lblStatus.ForeColor = Color.FromArgb(245, 194, 66);
+                                lblStatus.Text = AppLang.T("Bağlantı gecikmesi, yeniden deneniyor...", "Connection delay, retrying...");
+                                pollTimer.Start();
+                            }
+                            else
+                            {
+                                lblStatus.ForeColor = accentRed;
+                                lblStatus.Text = AppLang.T("Hata: ", "Error: ") + SteamClientService.SanitizeErrorMessage(err);
+                            }
+                            return;
                         }
+
+                        consecutiveErrors = 0;
+
                         if (!string.IsNullOrEmpty(newUrl))
+                            setQrImage(newUrl);
+
+                        if (hadRemote)
                         {
-                            var oldImg = picQr.Image;
-                            picQr.Image = SimpleQrEncoder.GenerateBitmap(newUrl, 6, 3);
-                            if (oldImg != null) oldImg.Dispose();
+                            lblStatus.ForeColor = accentGreen;
+                            lblStatus.Text = AppLang.T(
+                                "Telefon QR'ı okudu! Steam uygulamasından 'Onayla'ya bas...",
+                                "Phone scanned QR! Tap 'Approve' in the Steam app...");
+                            pollTimer.Interval = 2000;
                         }
+                        else
+                        {
+                            int baseMs = Math.Max(2000, Math.Min((activeSession.IntervalSeconds > 0 ? activeSession.IntervalSeconds : 5) * 1000, 3000));
+                            pollTimer.Interval = baseMs;
+                            lblStatus.ForeColor = accentBlue;
+                            lblStatus.Text = AppLang.T("Telefondan onay bekleniyor...", "Waiting for phone approval...");
+                        }
+
                         pollTimer.Start();
                     }
                     catch (Exception ex)
                     {
-                        if (!closed) lblStatus.Text = "QR hata: " + SteamClientService.SanitizeErrorMessage(ex.Message);
+                        if (!closed && myGen == qrGeneration)
+                        {
+                            consecutiveErrors++;
+                            if (consecutiveErrors < 3)
+                            {
+                                lblStatus.ForeColor = Color.FromArgb(245, 194, 66);
+                                lblStatus.Text = AppLang.T("Bağlantı yenileniyor...", "Refreshing connection...");
+                                pollTimer.Start();
+                            }
+                            else
+                            {
+                                lblStatus.ForeColor = accentRed;
+                                lblStatus.Text = AppLang.T("QR hata: ", "QR error: ") + SteamClientService.SanitizeErrorMessage(ex.Message);
+                            }
+                        }
                     }
                 };
 
@@ -717,7 +887,7 @@ namespace SteamHayaletKart
                 config.WhitelistAppIds = new List<int>();
             using (var dlg = new Form())
             {
-                dlg.Text = "Whitelist (AppID Listesi)";
+                dlg.Text = AppLang.T("Whitelist (AppID Listesi)", "Whitelist (AppID List)");
                 dlg.Size = new Size(440, 360);
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -726,9 +896,16 @@ namespace SteamHayaletKart
                 dlg.BackColor = bgPanel;
                 dlg.ForeColor = fgText;
 
-                var lbl = new Label { Text = "Yalnızca burada seçili AppID'ler çalıştırılır (Blacklist'in tersi):", Location = new Point(14, 14), AutoSize = true };
+                var lbl = new Label
+                {
+                    Text = AppLang.T(
+                        "Yalnızca burada seçili AppID'ler çalıştırılır (Blacklist'in tersi):",
+                        "Only the AppIDs listed here will be idled (opposite of Blacklist):"),
+                    Location = new Point(14, 14),
+                    AutoSize = true
+                };
                 var txtId = new TextBox { Location = new Point(14, 40), Size = new Size(280, 26), BackColor = bgInput, ForeColor = fgText };
-                var btnAdd = CreateButton("Ekle", new Point(302, 38), new Size(110, 28), accentGreen);
+                var btnAdd = CreateButton(AppLang.T("Ekle", "Add"), new Point(302, 38), new Size(110, 28), accentGreen);
 
                 var lst = new ListBox
                 {
@@ -759,7 +936,7 @@ namespace SteamHayaletKart
                     }
                 };
 
-                var btnDel = CreateButton("Seçiliyi Sil", new Point(14, 276), new Size(120, 32), accentRed);
+                var btnDel = CreateButton(AppLang.T("Seçiliyi Sil", "Remove Selected"), new Point(14, 276), new Size(132, 32), accentRed);
                 btnDel.Click += (s, e) =>
                 {
                     if (lst.SelectedItem != null)
@@ -774,7 +951,7 @@ namespace SteamHayaletKart
                         }
                     }
                 };
-                var btnClose = CreateButton("Kapat", new Point(312, 276), new Size(100, 32), Color.FromArgb(65, 75, 88));
+                var btnClose = CreateButton(AppLang.T("Kapat", "Close"), new Point(312, 276), new Size(100, 32), Color.FromArgb(65, 75, 88));
                 btnClose.Click += (s, e) => dlg.Close();
 
                 dlg.Controls.AddRange(new Control[] { lbl, txtId, btnAdd, lst, btnDel, btnClose });
@@ -907,11 +1084,11 @@ namespace SteamHayaletKart
                     Font = new Font("Segoe UI", 9.5F, FontStyle.Regular)
                 };
 
-                var lblLang = new Label { Text = "Dil:", Location = new Point(315, 26), AutoSize = true, ForeColor = fgText, Font = new Font("Segoe UI", 9F) };
+                var lblLang = new Label { Text = "Dil:", Location = new Point(286, 26), AutoSize = true, ForeColor = fgText, Font = new Font("Segoe UI", 9F) };
                 var cmbLang = new ComboBox
                 {
-                    Location = new Point(345, 22),
-                    Size = new Size(112, 26),
+                    Location = new Point(356, 22),
+                    Size = new Size(102, 26),
                     DropDownStyle = ComboBoxStyle.DropDownList,
                     BackColor = bgInput,
                     ForeColor = fgText
@@ -1041,8 +1218,8 @@ namespace SteamHayaletKart
                 var lblBaraj = new Label { Text = "Baraj:", Location = new Point(14, 84), AutoSize = true, ForeColor = fgText, Font = new Font("Segoe UI", 9.5F) };
                 var numBaraj = new NumericUpDown
                 {
-                    Location = new Point(58, 81),
-                    Size = new Size(56, 26),
+                    Location = new Point(76, 81),
+                    Size = new Size(52, 26),
                     DecimalPlaces = 1,
                     Increment = 0.5M,
                     Minimum = 0.5M,
@@ -1052,21 +1229,21 @@ namespace SteamHayaletKart
                     ForeColor = fgText
                 };
 
-                var lblNight = new Label { Text = "Gece:", Location = new Point(122, 84), AutoSize = true, ForeColor = fgText, Font = new Font("Segoe UI", 9.5F) };
+                var lblNight = new Label { Text = "Gece:", Location = new Point(134, 84), AutoSize = true, ForeColor = fgText, Font = new Font("Segoe UI", 9.5F) };
                 var dtpStart = new DateTimePicker
                 {
-                    Location = new Point(164, 81),
-                    Size = new Size(60, 26),
+                    Location = new Point(182, 81),
+                    Size = new Size(54, 26),
                     Format = DateTimePickerFormat.Custom,
                     CustomFormat = "HH:mm",
                     ShowUpDown = true,
                     Value = DateTime.Today.AddHours(config.NightStartHour).AddMinutes(config.NightStartMinute)
                 };
-                var lblDash = new Label { Text = "-", Location = new Point(228, 84), AutoSize = true, ForeColor = fgText };
+                var lblDash = new Label { Text = "-", Location = new Point(238, 84), AutoSize = true, ForeColor = fgText };
                 var dtpEnd = new DateTimePicker
                 {
-                    Location = new Point(239, 81),
-                    Size = new Size(60, 26),
+                    Location = new Point(248, 81),
+                    Size = new Size(54, 26),
                     Format = DateTimePickerFormat.Custom,
                     CustomFormat = "HH:mm",
                     ShowUpDown = true,
@@ -1099,6 +1276,39 @@ namespace SteamHayaletKart
                 var btnSave = CreateButton("Kaydet", new Point(285, 518), new Size(95, 34), accentGreen);
                 var btnCancel = CreateButton("İptal", new Point(390, 518), new Size(95, 34), Color.FromArgb(65, 75, 88));
 
+                Action<bool> applyDialogLang = isEn =>
+                {
+                    dlg.Text = isEn ? "Settings" : "Ayarlar";
+                    grpGeneral.Text = isEn ? "General" : "Genel";
+                    chkMinTray.Text = isEn ? "Minimize to system tray" : "Küçültüldüğünde sistem tepsisine gizle";
+                    chkPreventSleep.Text = isEn ? "Prevent sleep while idling cards" : "Kart kasılırken bilgisayarın uykuya geçmesini engelle";
+                    chkShutdownDone.Text = isEn ? "Shut down PC when all cards finish (60s)" : "Tüm kartlar bitince bilgisayarı kapat (60 sn içinde)";
+                    chkOnlyPlayed.Text = isEn ? "Only idle previously played (>0 hrs) games" : "Sadece daha önce oynanmış (>0 sa) oyunları kas";
+                    lblLang.Text = isEn ? "Language:" : "Dil:";
+
+                    grpBehavior.Text = isEn ? "Idle Behavior" : "Çalışma Davranışı";
+                    rbFast.Text = isEn ? "Fast Mode (Warm to 2h in bulk, then 10m + 40s switch)" : "Hızlı Mod (2 saate kadar toplu, sonra 10 dk ısıtma + 40 sn geçiş)";
+                    rbSolo.Text = isEn ? "Idle each game one by one (Solo)" : "Her oyunu ayrı ayrı çalıştır (Tek tek)";
+                    rbAll.Text = isEn ? "Idle all games simultaneously" : "Tüm oyunları aynı anda (eş zamanlı) çalıştır";
+                    rbWhitelist.Text = isEn ? "Whitelist Mode (Only idle AppIDs in Whitelist)" : "Whitelist Modu (Sadece Whitelist listesindekileri çalıştır)";
+
+                    grpSort.Text = isEn ? "Idle Order" : "Çalışma Sıralaması";
+                    rbSortAlpha.Text = isEn ? "Default (Alphabetical order)" : "Varsayılan (Alfabetik Sırayla)";
+                    rbSortMost.Text = isEn ? "Prioritize games with the most cards" : "En çok kart sayısı olan oyunlara öncelik ver";
+                    rbSortLeast.Text = isEn ? "Prioritize games with the fewest cards" : "En az kart sayısı olan oyunlara öncelik ver";
+
+                    grpPrivacy.Text = isEn ? "Private Games & Family Protection" : "Gizli Oyun ve Aile Koruması";
+                    chkEnablePriv.Text = isEn ? "Include hidden (Private) games in card idling" : "Gizli (Özel) oyunları da kart kasmaya dahil et";
+                    chkNightExpose.Text = isEn ? "Unprivate during night hours to drop cards (re-hides when done)" : "Gece saatlerinde açıp kart düşür (bitince geri gizler)";
+                    lblBaraj.Text = isEn ? "Target:" : "Baraj:";
+                    lblNight.Text = isEn ? "Night:" : "Gece:";
+                    btnPanicInside.Text = isEn ? "🚨 Panic Hide" : "🚨 Acil Gizle";
+                    btnSave.Text = isEn ? "Save" : "Kaydet";
+                    btnCancel.Text = isEn ? "Cancel" : "İptal";
+                };
+                cmbLang.SelectedIndexChanged += (s, e) => applyDialogLang(cmbLang.SelectedIndex == 1);
+                applyDialogLang(cmbLang.SelectedIndex == 1);
+
                 btnSave.Click += (s, e) =>
                 {
                     config.MinimizeToTray = chkMinTray.Checked;
@@ -1130,7 +1340,7 @@ namespace SteamHayaletKart
 
             if (changed)
             {
-                AppendLogSafe("Ayarlar kaydedildi.");
+                AppendLogSafe(AppLang.T("Ayarlar kaydedildi.", "Settings saved."));
                 await RefreshBadgesAndOrchestrateAsync();
             }
         }
@@ -1140,19 +1350,21 @@ namespace SteamHayaletKart
             if (isRefreshing) return;
             if (string.IsNullOrWhiteSpace(config.SteamLoginSecure))
             {
-                AppendLogSafe("Önce oturum bağlayın ('📱 QR Giriş' veya 'Çerez').");
+                AppendLogSafe(AppLang.T(
+                    "Önce oturum bağlayın ('📱 QR Giriş' veya 'Çerez').",
+                    "Connect your Steam session first ('📱 QR Login' or 'Cookie')."));
                 return;
             }
 
             isRefreshing = true;
             btnRefreshMain.Enabled = false;
-            btnRefreshMain.Text = "⏳ Taranıyor...";
+            btnRefreshMain.Text = AppLang.T("⏳ Taranıyor...", "⏳ Scanning...");
 
             bool authExpired = false;
             string authExpiredMsg = "";
             try
             {
-                AppendLogSafe("Steam Rozetler sayfası taranıyor...");
+                AppendLogSafe(AppLang.T("Steam Rozetler sayfası taranıyor...", "Scanning Steam Badges page..."));
                 var exposedSet = new HashSet<int>(engine.GetExposedAppIds());
 
                 var fetched = await Task.Run(() =>
@@ -1184,12 +1396,14 @@ namespace SteamHayaletKart
                 {
                     if (games.Count == 0 && config.IdleBehavior != 3)
                     {
-                        AppendLogSafe("Tebrikler! Düşürülecek kart kalmadı.");
+                        AppendLogSafe(AppLang.T("Tebrikler! Düşürülecek kart kalmadı.", "All done! No card drops remaining."));
                         bool shouldShutdown = config.ShutdownWhenDone;
                         await StopFarmingInternalAsync();
                         if (shouldShutdown)
                         {
-                            AppendLogSafe("Tüm kartlar bittiği için bilgisayar 60 saniye içinde kapatılıyor...");
+                            AppendLogSafe(AppLang.T(
+                                "Tüm kartlar bittiği için bilgisayar 60 saniye içinde kapatılıyor...",
+                                "All cards finished. Shutting down PC in 60 seconds..."));
                             try
                             {
                                 string shutdownExe = Path.Combine(Environment.SystemDirectory, "shutdown.exe");
@@ -1209,13 +1423,17 @@ namespace SteamHayaletKart
                 if (sessionInitialCards < 0)
                     sessionInitialCards = totalCards;
                 sessionDroppedCards = Math.Max(0, sessionInitialCards - totalCards);
-                AppendLogSafe(string.Format("Tarama tamamlandı: {0} oyun, {1} kalan kart (Bu oturumda düşen: {2}).", games.Count, totalCards, sessionDroppedCards));
+                AppendLogSafe(string.Format(
+                    AppLang.T(
+                        "Tarama tamamlandı: {0} oyun, {1} kalan kart (Bu oturumda düşen: {2}).",
+                        "Scan complete: {0} game(s), {1} card(s) remaining (Dropped this session: {2})."),
+                    games.Count, totalCards, sessionDroppedCards));
             }
             catch (UnauthorizedAccessException uex)
             {
                 authExpired = true;
                 authExpiredMsg = uex.Message;
-                AppendLogSafe("OTURUM UYARISI: " + uex.Message);
+                AppendLogSafe(AppLang.T("OTURUM UYARISI: ", "SESSION WARNING: ") + uex.Message);
             }
             catch (System.Net.WebException wex)
             {
@@ -1223,31 +1441,35 @@ namespace SteamHayaletKart
                 if (httpResp != null && httpResp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
                     authExpired = true;
-                    authExpiredMsg = "Steam oturumunun 24 saatlik süresi doldu! Üstten '📱 QR Giriş' butonuna basıp telefonundan okutarak yenileyebilirsin.";
-                    AppendLogSafe("OTURUM SÜRESİ DOLDU (401): '📱 QR Giriş' ile yeniden bağlanın.");
-                    lblAuthStatus.Text = "⚠ Oturum süresi doldu — QR Giriş yapın";
+                    authExpiredMsg = AppLang.T(
+                        "Steam oturumunun 24 saatlik süresi doldu! Üstten '📱 QR Giriş' butonuna basıp telefonundan okutarak yenileyebilirsin.",
+                        "Steam 24-hour session expired! Click '📱 QR Login' at the top and scan with your phone to renew.");
+                    AppendLogSafe(AppLang.T(
+                        "OTURUM SÜRESİ DOLDU (401): '📱 QR Giriş' ile yeniden bağlanın.",
+                        "SESSION EXPIRED (401): Reconnect with '📱 QR Login'."));
+                    lblAuthStatus.Text = AppLang.T("⚠ Oturum süresi doldu — QR Giriş yapın", "⚠ Session expired — Sign in via QR");
                     lblAuthStatus.ForeColor = accentOrange;
                 }
                 else
                 {
-                    AppendLogSafe("Ağ hatası: " + SteamClientService.SanitizeErrorMessage(wex.Message));
+                    AppendLogSafe(AppLang.T("Ağ hatası: ", "Network error: ") + SteamClientService.SanitizeErrorMessage(wex.Message));
                 }
             }
             catch (Exception ex)
             {
-                AppendLogSafe("Tarama hatası: " + SteamClientService.SanitizeErrorMessage(ex.Message));
+                AppendLogSafe(AppLang.T("Tarama hatası: ", "Scan error: ") + SteamClientService.SanitizeErrorMessage(ex.Message));
             }
             finally
             {
                 btnRefreshMain.Enabled = true;
-                btnRefreshMain.Text = string.Equals(config.Language, "en", StringComparison.OrdinalIgnoreCase) ? "🔄 Refresh" : "🔄 Yenile";
+                btnRefreshMain.Text = AppLang.T("🔄 Yenile", "🔄 Refresh");
                 isRefreshing = false;
             }
 
             if (authExpired)
             {
                 if (isFarming) await StopFarmingInternalAsync();
-                MessageBox.Show(authExpiredMsg, "Steam Oturumu Yenilenmeli", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(authExpiredMsg, AppLang.T("Steam Oturumu Yenilenmeli", "Steam Session Renewal Required"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -1257,7 +1479,11 @@ namespace SteamHayaletKart
             {
                 if (string.IsNullOrWhiteSpace(config.SteamLoginSecure))
                 {
-                    MessageBox.Show("Önce Steam oturumunu bağlamalısın ('📱 QR Giriş' veya 'Çerez').", "Oturum Gerekli", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(
+                        AppLang.T("Önce Steam oturumunu bağlamalısın ('📱 QR Giriş' veya 'Çerez').", "Connect your Steam session first ('📱 QR Login' or 'Cookie')."),
+                        AppLang.T("Oturum Gerekli", "Session Required"),
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
                     return;
                 }
 
@@ -1268,11 +1494,11 @@ namespace SteamHayaletKart
                 {
                     try { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED); } catch { }
                 }
-                btnStartStop.Text = "⏹ DURDUR";
+                btnStartStop.Text = AppLang.T("⏹ DURDUR", "⏹ STOP");
                 btnStartStop.BackColor = accentOrange;
                 refreshTimer.Start();
 
-                AppendLogSafe("Kart kasma başlatıldı.");
+                AppendLogSafe(AppLang.T("Kart kasma başlatıldı.", "Card idling started."));
                 await RefreshBadgesAndOrchestrateAsync();
             }
             else
@@ -1286,19 +1512,28 @@ namespace SteamHayaletKart
             isFarming = false;
             refreshTimer.Stop();
             try { SetThreadExecutionState(ES_CONTINUOUS); } catch { }
-            btnStartStop.Text = "▶ BAŞLAT";
+            btnStartStop.Text = AppLang.T("▶ BAŞLAT", "▶ START");
             btnStartStop.BackColor = accentGreen;
 
             await Task.Run(() => engine.EmergencyReprivateAll(config, games));
             engine.ResetFastModeCycle();
             foreach (var g in games)
             {
+                bool wasRunning = g.IsRunning;
                 g.IsRunning = false;
-                if (g.StatusText.Contains("Kasılıyor") || g.StatusText.Contains("Gizli Mod") || g.StatusText.Contains("Baraj") || g.StatusText.Contains("Kart Düşürülüyor"))
-                    g.StatusText = "Durduruldu";
+                if (wasRunning ||
+                    g.StatusText.Contains("Kasılıyor") || g.StatusText.Contains("Gizli Mod") ||
+                    g.StatusText.Contains("Baraj") || g.StatusText.Contains("Kart Düşürülüyor") ||
+                    g.StatusText.Contains("Hızlı Mod") || g.StatusText.Contains("Eş Zamanlı") ||
+                    g.StatusText.Contains("Warming") || g.StatusText.Contains("Privacy") ||
+                    g.StatusText.Contains("Dropping") || g.StatusText.Contains("Fast Mode") ||
+                    g.StatusText.Contains("Idling") || g.StatusText.Contains("Triggering"))
+                {
+                    g.StatusText = AppLang.T("Durduruldu", "Stopped");
+                }
             }
             RenderGrid();
-            AppendLogSafe("Durduruldu.");
+            AppendLogSafe(AppLang.T("Durduruldu.", "Stopped."));
         }
 
         private void ExecutePanicHide()
@@ -1306,7 +1541,7 @@ namespace SteamHayaletKart
             isFarming = false;
             refreshTimer.Stop();
             try { SetThreadExecutionState(ES_CONTINUOUS); } catch { }
-            btnStartStop.Text = "▶ BAŞLAT";
+            btnStartStop.Text = AppLang.T("▶ BAŞLAT", "▶ START");
             btnStartStop.BackColor = accentGreen;
 
             var allToHide = games.Where(g => g.IsProtectedPrivate || (!g.IsCurrentlyPrivate && config.ProtectedPrivateApps.Contains(g.AppId)))
@@ -1329,18 +1564,20 @@ namespace SteamHayaletKart
                         g.IsCurrentlyPrivate = true;
                         g.IsTemporarilyExposed = false;
                         g.IsRunning = false;
-                        g.StatusText = "Gizlendi (Özel)";
+                        g.StatusText = AppLang.T("Gizlendi (Özel)", "Hidden (Private)");
                     }
-                    AppendLogSafe("🚨 ACİL GİZLEME: " + allToHide.Count + " oyun durduruldu ve ÖZEL yapıldı!");
+                    AppendLogSafe(string.Format(AppLang.T(
+                        "🚨 ACİL GİZLEME: {0} oyun durduruldu ve ÖZEL yapıldı!",
+                        "🚨 PANIC HIDE: {0} game(s) stopped and set to PRIVATE!"), allToHide.Count));
                 }
                 else
                 {
-                    AppendLogSafe("GİZLEME HATASI: " + err);
+                    AppendLogSafe(AppLang.T("GİZLEME HATASI: ", "HIDE ERROR: ") + err);
                 }
             }
             else
             {
-                AppendLogSafe("🚨 Tüm oyun işlemleri durduruldu.");
+                AppendLogSafe(AppLang.T("🚨 Tüm oyun işlemleri durduruldu.", "🚨 All game processes stopped."));
             }
             RenderGrid();
         }
@@ -1349,7 +1586,11 @@ namespace SteamHayaletKart
         {
             if (gridGames.SelectedRows.Count == 0)
             {
-                MessageBox.Show("Kara listeye eklemek istediğin oyunu tablodan seç.", "Oyun Seçilmedi", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(
+                    AppLang.T("Kara listeye eklemek istediğin oyunu tablodan seç.", "Select the game(s) you want to blacklist from the table."),
+                    AppLang.T("Oyun Seçilmedi", "No Game Selected"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
                 return;
             }
 
@@ -1378,7 +1619,7 @@ namespace SteamHayaletKart
                 if (!config.BlacklistedApps.Any(b => b.AppId == appId))
                     config.BlacklistedApps.Add(new BlacklistedAppEntry { AppId = appId, Name = gName });
 
-                AppendLogSafe("🚫 Kara Listeye alındı: " + gName + " (" + appId + ")");
+                AppendLogSafe(AppLang.T("🚫 Kara Listeye alındı: ", "🚫 Blacklisted: ") + gName + " (" + appId + ")");
             }
 
             storage.SaveConfig(config);
@@ -1395,7 +1636,7 @@ namespace SteamHayaletKart
             bool changed = false;
             using (var dlg = new Form())
             {
-                dlg.Text = "Kara Liste (Kasılmayacak Oyunlar)";
+                dlg.Text = AppLang.T("Kara Liste (Kasılmayacak Oyunlar)", "Blacklist (Skipped Games)");
                 dlg.Size = new Size(500, 380);
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -1404,7 +1645,12 @@ namespace SteamHayaletKart
                 dlg.BackColor = bgPanel;
                 dlg.ForeColor = fgText;
 
-                var lblInfo = new Label { Text = "Kara listedeki oyunlar kart kasmada atlanır:", Location = new Point(16, 14), AutoSize = true };
+                var lblInfo = new Label
+                {
+                    Text = AppLang.T("Kara listedeki oyunlar kart kasmada atlanır:", "Blacklisted games are skipped during card idling:"),
+                    Location = new Point(16, 14),
+                    AutoSize = true
+                };
                 var lst = new ListBox
                 {
                     Location = new Point(16, 40),
@@ -1424,9 +1670,9 @@ namespace SteamHayaletKart
                 };
                 reloadList();
 
-                var btnRemoveSel = CreateButton("Seçilileri Çıkar", new Point(16, 294), new Size(165, 34), accentGreen);
-                var btnClearAll = CreateButton("Tümünü Temizle", new Point(190, 294), new Size(135, 34), accentRed);
-                var btnClose = CreateButton("Kapat", new Point(368, 294), new Size(100, 34), Color.FromArgb(65, 75, 88));
+                var btnRemoveSel = CreateButton(AppLang.T("Seçilileri Çıkar", "Remove Selected"), new Point(16, 294), new Size(165, 34), accentGreen);
+                var btnClearAll = CreateButton(AppLang.T("Tümünü Temizle", "Clear All"), new Point(190, 294), new Size(135, 34), accentRed);
+                var btnClose = CreateButton(AppLang.T("Kapat", "Close"), new Point(368, 294), new Size(100, 34), Color.FromArgb(65, 75, 88));
 
                 btnRemoveSel.Click += (s, e) =>
                 {
@@ -1463,7 +1709,11 @@ namespace SteamHayaletKart
         {
             if (gridGames.SelectedRows.Count == 0)
             {
-                MessageBox.Show("Tablodan en az bir oyun seçmelisin.", "Seçim Yok", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(
+                    AppLang.T("Tablodan en az bir oyun seçmelisin.", "Select at least one game from the table."),
+                    AppLang.T("Seçim Yok", "No Selection"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
                 return;
             }
 
@@ -1503,11 +1753,18 @@ namespace SteamHayaletKart
                 }
                 storage.SaveConfig(config);
                 RenderGrid();
-                AppendLogSafe(selectedIds.Count + " oyun " + (makePrivate ? "🔒 ÖZEL" : "🌐 AÇIK") + " yapıldı.");
+                AppendLogSafe(string.Format(
+                    AppLang.T("{0} oyun {1} yapıldı.", "{0} game(s) set to {1}."),
+                    selectedIds.Count,
+                    makePrivate ? AppLang.T("🔒 ÖZEL", "🔒 PRIVATE") : AppLang.T("🌐 AÇIK", "🌐 PUBLIC")));
             }
             else
             {
-                MessageBox.Show("Steam API hatası: " + err, "Hata", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(
+                    AppLang.T("Steam API hatası: ", "Steam API error: ") + err,
+                    AppLang.T("Hata", "Error"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
             }
         }
 
@@ -1550,28 +1807,31 @@ namespace SteamHayaletKart
                 Color privColor;
                 if (g.IsCurrentlyPrivate)
                 {
-                    privText = "🔒 Özel";
+                    privText = AppLang.T("🔒 Özel", "🔒 Private");
                     privColor = Color.FromArgb(130, 210, 120);
                 }
                 else if (g.IsTemporarilyExposed || g.IsProtectedPrivate)
                 {
-                    privText = "⚠️ Geçici Açık";
+                    privText = AppLang.T("⚠️ Geçici Açık", "⚠️ Temp. Public");
                     privColor = accentOrange;
                 }
                 else
                 {
-                    privText = "🌐 Açık";
+                    privText = AppLang.T("🌐 Açık", "🌐 Public");
                     privColor = Color.FromArgb(165, 180, 195);
                 }
 
                 string displayName = prioSet.Contains(g.AppId) ? ("⚡ " + g.Name) : g.Name;
-                string statusPrefix = g.IsRunning ? "[ÇALIŞIYOR] " : "[BEKLİYOR] ";
+                string statusPrefix = g.IsRunning
+                    ? AppLang.T("[ÇALIŞIYOR] ", "[RUNNING] ")
+                    : AppLang.T("[BEKLİYOR] ", "[IDLE] ");
+                string cardUnit = AppLang.IsEnglish ? (g.CardsRemaining == 1 ? " card" : " cards") : " kart";
                 int rowIdx = gridGames.Rows.Add(
                     g.AppId,
                     displayName,
                     privText,
-                    g.HoursPlayed.ToString("0.0") + " sa",
-                    g.CardsRemaining + " kart",
+                    g.HoursPlayed.ToString("0.0") + AppLang.T(" sa", " hrs"),
+                    g.CardsRemaining + cardUnit,
                     statusPrefix + g.StatusText
                 );
 
@@ -1588,16 +1848,26 @@ namespace SteamHayaletKart
 
             gridGames.ResumeLayout();
 
-            int totalCards = visibleList.Sum(x => x.CardsRemaining);
-            int runningCount = visibleList.Count(x => x.IsRunning);
-            lblSummaryStats.Text = string.Format("Oyun: {0} | Kart: {1} | Düşen: +{2} | Aktif: {3}",
-                visibleList.Count, totalCards, sessionDroppedCards, runningCount);
+            if (games.Count == 0 && sessionInitialCards < 0)
+            {
+                lblSummaryStats.Text = AppLang.T("Hazır.", "Ready.");
+            }
+            else
+            {
+                int totalCards = visibleList.Sum(x => x.CardsRemaining);
+                int runningCount = visibleList.Count(x => x.IsRunning);
+                lblSummaryStats.Text = string.Format(
+                    AppLang.T(
+                        "Oyun: {0} | Kart: {1} | Düşen: +{2} | Aktif: {3}",
+                        "Games: {0} | Cards: {1} | Dropped: +{2} | Active: {3}"),
+                    visibleList.Count, totalCards, sessionDroppedCards, runningCount);
+            }
         }
 
         private void HideToTray()
         {
             this.Hide();
-            trayIcon.ShowBalloonTip(2000, "CardIdle", "Arka planda çalışıyor.", ToolTipIcon.Info);
+            trayIcon.ShowBalloonTip(2000, "CardIdle", AppLang.T("Arka planda çalışıyor.", "Running in the background."), ToolTipIcon.Info);
         }
 
         private void ShowFromTray()
@@ -1792,7 +2062,11 @@ namespace SteamHayaletKart
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Çalışma zamanı bütünlük hatası: " + ex.Message, "Güvenlik Uyarısı", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(
+                    "Runtime integrity error / Çalışma zamanı bütünlük hatası: " + ex.Message,
+                    "Security Warning / Güvenlik Uyarısı",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
                 return;
             }
 
