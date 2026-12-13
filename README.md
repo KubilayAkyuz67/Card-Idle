@@ -40,8 +40,6 @@
   Hayır. Oturum bilgileriniz dış sunuculara gönderilmez; yalnızca kendi bilgisayarınızda Windows kullanıcı şifrelemesiyle (DPAPI) yerel olarak saklanır. `.exe` dosyasını paylaştığınızda hiçbir kişisel bilginiz karşı tarafa gitmez.
 - **QR Giriş nasıl çalışır?**
   Eski araçlarda tarayıcıdan (`F12`) elle kopyaladığınız oturum çerezini, doğrudan Steam'in kendi resmi giriş servisi üzerinden almanızı sağlar. QR görseli dış bir siteye gönderilmeden uygulamanın kendi içinde çizilir.
-- **VAC / Ban riski var mı?**
-  Hayır. Oyun sunucularına bağlanmaz; yalnızca Steam istemcisine oyun çalışma sinyali gönderir.
 
 ---
 
