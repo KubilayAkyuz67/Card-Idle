@@ -1,0 +1,151 @@
+name: Build and Sign CardIdle
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch and SHA-256 verify upstream third-party dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          New-Item -ItemType Directory -Path _deps -Force | Out-Null
+
+          $hapZip = "_deps\HtmlAgilityPack.zip"
+          $swZip = "_deps\Steamworks.NET.zip"
+
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/HtmlAgilityPack/1.11.42" -OutFile $hapZip -UseBasicParsing
+          Invoke-WebRequest -Uri "https://github.com/rlabrecque/Steamworks.NET/releases/download/11.0.0/Steamworks.NET-Standalone_11.0.0.zip" -OutFile $swZip -UseBasicParsing
+
+          Expand-Archive -Path $hapZip -DestinationPath "_deps\hap" -Force
+          Expand-Archive -Path $swZip -DestinationPath "_deps\sw" -Force
+
+          Copy-Item "_deps\hap\lib\Net45\HtmlAgilityPack.dll" ".\HtmlAgilityPack.dll" -Force
+          Copy-Item "_deps\sw\Windows-x86\Steamworks.NET.dll" ".\Steamworks.NET.dll" -Force
+          Copy-Item "_deps\sw\Windows-x86\steam_api.dll" ".\steam_api.dll" -Force
+
+          $expected = @{
+            "HtmlAgilityPack.dll" = "0427870E4E7C79B986D0A08C8FEFFB1324AD716BE014A82CBCAB4A818DC48B9C"
+            "Steamworks.NET.dll"  = "1F901D2D7163C7A5BE1B66FBE03BA22184933886C2959F9DD87393D3BD67CABD"
+            "steam_api.dll"       = "AF17DF745250D1814EAA274FFF7B0FAEB43381E6762E026267E5859778477ABD"
+          }
+
+          foreach ($file in $expected.Keys) {
+            $actual = (Get-FileHash ".\$file" -Algorithm SHA256).Hash
+            Write-Host "$file SHA-256: $actual"
+            if ($actual -ne $expected[$file]) {
+              throw "SHA-256 mismatch for $file! Expected $($expected[$file]), got $actual"
+            }
+          }
+
+          Remove-Item _deps -Recurse -Force
+
+      - name: Compile steam-idle.exe and CardIdle.exe via derle.bat
+        shell: cmd
+        run: derle.bat < nul
+
+      - name: Stage build output and verify executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path ".\CardIdle.exe")) {
+            throw "CardIdle.exe was not produced by derle.bat!"
+          }
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Move-Item ".\CardIdle.exe" ".\dist\CardIdle.exe" -Force
+          $hash = (Get-FileHash ".\dist\CardIdle.exe" -Algorithm SHA256).Hash
+          Write-Host "dist\CardIdle.exe SHA-256: $hash"
+          echo "CARDIDLE_SHA256=$hash" >> $env:GITHUB_ENV
+
+      - name: Upload unsigned build artifact
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: CardIdle-unsigned
+          path: dist/CardIdle.exe
+          retention-days: 30
+
+      - name: Generate GitHub Build Provenance Attestation
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'dist/CardIdle.exe'
+
+      - name: Submit artifact for code signing via SignPath.io
+        id: signpath
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORG_ID != ''
+        uses: SignPath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORG_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'card-idle' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $signedPath = "signed\CardIdle.exe"
+          $unsignedPath = "dist\CardIdle.exe"
+
+          if (Test-Path $signedPath) {
+            $asset = $signedPath
+            $signStatus = "Signed via SignPath Foundation"
+          } else {
+            $asset = $unsignedPath
+            $signStatus = "NotSigned (Built automatically via GitHub Actions with Build Provenance Attestation; awaiting SignPath Foundation approval)"
+          }
+
+          $finalHash = (Get-FileHash $asset -Algorithm SHA256).Hash
+          $notesFile = "_release_notes.md"
+          $notes = @"
+          ## CardIdle $tag
+
+          - **Build Source:** Automated GitHub Actions workflow (`.github/workflows/build.yml`)
+          - **Signing Status:** ``$signStatus``
+          - **SHA-256 (``CardIdle.exe``):** ``$finalHash``
+
+          See [CODE_SIGNING_POLICY.md](https://github.com/$env:GITHUB_REPOSITORY/blob/main/CODE_SIGNING_POLICY.md) for signing and verification details.
+          "@
+          [System.IO.File]::WriteAllText($notesFile, $notes, [System.Text.Encoding]::UTF8)
+
+          $exists = $false
+          try {
+            gh release view $tag -R $env:GITHUB_REPOSITORY | Out-Null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch { $exists = $false }
+
+          if ($exists) {
+            gh release upload $tag $asset --clobber -R $env:GITHUB_REPOSITORY
+            gh release edit $tag --notes-file $notesFile -R $env:GITHUB_REPOSITORY
+          } else {
+            gh release create $tag $asset --title "CardIdle $tag" --notes-file $notesFile -R $env:GITHUB_REPOSITORY
+          }

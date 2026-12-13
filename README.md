@@ -51,8 +51,10 @@ Tüm kaynak kodlar `src/` klasöründe açıktır. Gerekli üçüncü parti bağ
 
 ---
 
-## Lisans
+## Lisans ve Kod İmzalama
 
 Bu proje **MIT Lisansı** altında açık kaynaklıdır (`LICENSE`).
+
+- **Kod İmzalama Politikası:** Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). *(Onay süreci devam ederken resmi `.exe` dosyaları doğrudan GitHub Actions üzerinde derlenip kriptografik Build Provenance kanıtıyla yayınlanır ve `NotSigned` olarak işaretlenir; ayrıntılar için [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).)*
 
 > **İlham Notu:** Kart kasma mantığı ve çalışma modları konusunda açık kaynaklı [Idle Master Extended](https://github.com/JonasNilson/idle_master_extended) projesinin yaklaşımından ilham alınmıştır; tüm kaynak kodlar sıfırdan yazılmıştır.
