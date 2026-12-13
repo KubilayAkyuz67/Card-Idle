@@ -1,4 +1,4 @@
-name: Build and Sign CardIdle
+name: Build CardIdle
 
 on:
   push:
@@ -92,19 +92,6 @@ jobs:
         with:
           subject-path: 'dist/CardIdle.exe'
 
-      - name: Submit artifact for code signing via SignPath.io
-        id: signpath
-        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORG_ID != ''
-        uses: SignPath/github-action-submit-signing-request@v1
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORG_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'card-idle' }}
-          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
-          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: signed
-
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
@@ -113,16 +100,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = $env:GITHUB_REF_NAME
-          $signedPath = "signed\CardIdle.exe"
-          $unsignedPath = "dist\CardIdle.exe"
-
-          if (Test-Path $signedPath) {
-            $asset = $signedPath
-            $signStatus = "Signed via SignPath Foundation"
-          } else {
-            $asset = $unsignedPath
-            $signStatus = "NotSigned (Built automatically via GitHub Actions with Build Provenance Attestation; awaiting SignPath Foundation approval)"
-          }
+          $asset = "dist\CardIdle.exe"
+          $signStatus = "NotSigned (Built automatically via GitHub Actions with Build Provenance Attestation)"
 
           $finalHash = (Get-FileHash $asset -Algorithm SHA256).Hash
           $notesFile = "_release_notes.md"
@@ -132,8 +111,6 @@ jobs:
           - **Build Source:** Automated GitHub Actions workflow (`.github/workflows/build.yml`)
           - **Signing Status:** ``$signStatus``
           - **SHA-256 (``CardIdle.exe``):** ``$finalHash``
-
-          See [CODE_SIGNING_POLICY.md](https://github.com/$env:GITHUB_REPOSITORY/blob/main/CODE_SIGNING_POLICY.md) for signing and verification details.
           "@
           [System.IO.File]::WriteAllText($notesFile, $notes, [System.Text.Encoding]::UTF8)
 

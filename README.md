@@ -51,10 +51,10 @@ Tüm kaynak kodlar `src/` klasöründe açıktır. Gerekli üçüncü parti bağ
 
 ---
 
-## Lisans ve Kod İmzalama
+## Lisans ve Derleme Doğrulaması
 
 Bu proje **MIT Lisansı** altında açık kaynaklıdır (`LICENSE`).
 
-- **Kod İmzalama Politikası:** Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). *(Onay süreci devam ederken resmi `.exe` dosyaları doğrudan GitHub Actions üzerinde derlenip kriptografik Build Provenance kanıtıyla yayınlanır ve `NotSigned` olarak işaretlenir; ayrıntılar için [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).)*
+- **Derleme ve Doğrulama:** Resmi `CardIdle.exe` ikilisi dijital kod imzası taşımaz (`NotSigned`); doğrudan GitHub Actions üzerindeki açık kaynak iş akışıyla (`.github/workflows/build.yml`) derlenir ve GitHub Build Provenance Attestation + SHA-256 özeti ile doğrulanabilir.
 
 > **İlham Notu:** Kart kasma mantığı ve çalışma modları konusunda açık kaynaklı [Idle Master Extended](https://github.com/JonasNilson/idle_master_extended) projesinin yaklaşımından ilham alınmıştır; tüm kaynak kodlar sıfırdan yazılmıştır.
