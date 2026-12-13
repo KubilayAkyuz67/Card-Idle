@@ -1,7 +1,7 @@
 # CardIdle
 
 > ### 📥 Hemen İndir (Tek Dosya `.exe`)
-> Kod derlemeden doğrudan çalıştırmak için: **[CardIdle.exe (v1.0.0) İndir](https://github.com/KubilayAkyuz67/card-idle/releases/latest)**
+> Kod derlemeden doğrudan çalıştırmak için: **[CardIdle.exe (v1.0.0) İndir](https://github.com/KubilayAkyuz67/Card-Idle/releases/latest/download/CardIdle.exe)** · [Sürüm Notları](https://github.com/KubilayAkyuz67/Card-Idle/releases/latest)
 
 **CardIdle**, Steam koleksiyon kartlarını otomatik düşüren; ayrıca isteyen kullanıcılar için **Steam Aile Paylaşımı (Steam Families) ve Özel Oyun Koruması** sunan, açık kaynaklı ve hafif bir Windows masaüstü aracıdır.
 
@@ -9,33 +9,37 @@
 
 ## Özellikler
 
-- **Sade Arayüz:** Tek tıkla kart kasma, anlık oyun/AppID arama ve oturumda düşen kart sayacı.
-- **📱 QR Kod ile Hızlı Giriş:** Tarayıcıdan çerez kopyalamaya gerek kalmadan telefonunuzdaki Steam uygulamasıyla güvenli giriş *(isteğe bağlı olarak klasik `Çerez` girişi de kullanılabilir)*.
-- **Esnek Çalışma Modları:**
-  - *Hızlı Mod (Önerilen):* 2 saate kadar oyunları eş zamanlı çalıştırıp barajı hızlı geçer, ardından tekli / hızlı geçiş döngüsüyle kart düşürür.
-  - *Tek Tek / Eş Zamanlı / Whitelist Modu:* İhtiyaca göre tekli, çoklu veya yalnızca seçtiğiniz oyunları çalıştırma.
-- **Bilgisayar Koruması:** Kart kasılırken bilgisayarın uykuya geçmesini engelleme ve tüm kartlar bitince bilgisayarı otomatik kapatma seçeneği.
-- **Kara Liste & Öncelik:** İstenmeyen oyunları kara listeye alma, sağ tıkla istediğiniz oyunu sıranın en başına çekme.
-- **İsteğe Bağlı Gizli (Özel) Oyun Koruması:** Varsayılan olarak kapalıdır. `⚙️ Ayarlar` içinden açıldığında Özel oyunları yalnızca belirlediğiniz gece saatlerinde tek tek geçici açıp kartı biteni (veya sabah saati geleni) anında geri **Özel** yapar.
+- **Sade Arayüz & Sistem Tepsisi:** Tek tıkla başlat/durdur, anlık oyun veya AppID arama, oturumda düşen kart sayacı ve sistem tepsisine küçültme.
+- **📱 QR Kod ile Hızlı Giriş & Güvenli Çıkış:** Tarayıcıdan (`F12`) çerez kopyalamadan telefonunuzdaki Steam uygulamasıyla giriş *(isteğe bağlı manuel `Çerez` girişi de mevcuttur)*. **`Oturumu Kapat`** butonu yerel oturum kaydını sıfırlayarak kalıcı biçimde siler.
+- **Çalışma Modları:**
+  - *Hızlı Mod (Önerilen):* 2 saate kadar olan oyunları eş zamanlı çalıştırıp süre barajını hızlı geçer; ardından **10 dakika toplu ısıtma + 40 saniye tekli geçiş** döngüsüyle kart düşürmeyi hızlandırır.
+  - *Tek Tek Çalıştır:* Oyunları sırayla tek tek çalıştırır.
+  - *Eş Zamanlı Çalıştır:* Tüm uygun oyunları aynı anda çalıştırır.
+  - *Whitelist Modu:* Yalnızca Whitelist listenize eklediğiniz oyunları çalıştırır.
+- **Sıralama, Öncelik & Kara Liste:** Alfabetik, en çok kart veya en az kart sıralaması; sağ tıkla istediğiniz oyunu sıranın en başına çekme (**Öncelikli Kas**), **Kara Liste** ve yalnızca daha önce oynanmış (`> 0 sa`) oyunları kasma seçeneği.
+- **Bilgisayar Koruması:** Kart kasılırken Windows'un uykuya geçmesini engelleme ve tüm kartlar bittiğinde bilgisayarı 60 saniye içinde otomatik kapatma seçeneği.
+- **İsteğe Bağlı Gizli (Özel) Oyun ve Aile Koruması:** Varsayılan olarak kapalıdır. `⚙️ Ayarlar` içinden açıldığında baraj altındaki Özel oyunlara **Özel kalarak** süre kasar; belirlediğiniz gece saatlerinde (ör. `23:00 - 05:00`) geçici açıp kart düşürür, kartı biten oyunu veya sabah saati geldiğinde açık kalan tüm oyunları otomatik geri **Özel** yapar. İstediğiniz anda **`🚨 Acil Gizle`** ile tek tıkla her şeyi durdurup geri gizleyebilirsiniz.
 
 ---
 
 ## Nasıl Kullanılır?
 
-1. Yukarıdaki bağlantıdan **`CardIdle.exe`** dosyasını indirin (Steam'in bilgisayarınızda açık olması gerekir).
+1. Yukarıdaki bağlantıdan **`CardIdle.exe`** dosyasını indirin (bilgisayarınızda Steam istemcisinin açık olması gerekir).
 2. Sağ üstten **`📱 QR Giriş`** butonuna basıp telefondaki Steam uygulamasından onaylayın *(veya isteğe bağlı olarak `Çerez` kullanın)*.
 3. **`▶ BAŞLAT`** butonuna basın.
+
+> **Not (Windows SmartScreen):** Uygulama dijital kod imzası (EV Code Signing) taşımadığı için ilk açılışta *"Windows bilgisayarınızı korudu"* uyarısı çıkabilir; **Ek bilgi → Yine de çalıştır** seçerek açabilirsiniz. İsterseniz aşağıdaki adımlarla kaynak koddan kendiniz de derleyebilirsiniz.
 
 ---
 
 ## Güvenlik ve Sıkça Sorulan Sorular
 
 - **Steam şifremi veya API Key'imi istiyor mu?**
-  Hayır. Uygulama şifre, Steam Guard kodu veya kalıcı Steam Web API Key istemez/oluşturmaz. Yalnızca telefonunuzdan onayladığınız **24 saatlik geçici web oturumunu** kullanır (24 saat dolduğunda QR ile yenileyebilirsiniz).
+  Hayır. Uygulama şifre, Steam Guard kodu veya kalıcı Steam Web API Key istemez/oluşturmaz. Yalnızca telefonunuzdan onayladığınız **24 saatlik geçici web oturumunu** kullanır (süre dolduğunda `📱 QR Giriş` ile yenileyebilirsiniz).
 - **Verilerim bir yere gönderiliyor mu?**
-  Hayır. Oturum bilgileriniz dış sunuculara gönderilmez; yalnızca kendi bilgisayarınızda Windows kullanıcı şifrelemesiyle yerel olarak saklanır. `.exe` dosyasını paylaştığınızda hiçbir kişisel bilginiz karşı tarafa gitmez.
-- **QR Giriş güvenli mi?**
-  Eski araçlarda tarayıcıdan (`F12`) elle kopyaladığınız oturum çerezini, QR aracılığıyla doğrudan Steam'in kendi resmi giriş servisinden otomatik almanızı sağlar. QR görseli dış bir siteye gönderilmeden uygulamanın kendi içinde çizilir.
+  Hayır. Oturum bilgileriniz dış sunuculara gönderilmez; yalnızca kendi bilgisayarınızda Windows kullanıcı şifrelemesiyle (DPAPI) yerel olarak saklanır. `.exe` dosyasını paylaştığınızda hiçbir kişisel bilginiz karşı tarafa gitmez.
+- **QR Giriş nasıl çalışır?**
+  Eski araçlarda tarayıcıdan (`F12`) elle kopyaladığınız oturum çerezini, doğrudan Steam'in kendi resmi giriş servisi üzerinden almanızı sağlar. QR görseli dış bir siteye gönderilmeden uygulamanın kendi içinde çizilir.
 - **VAC / Ban riski var mı?**
   Hayır. Oyun sunucularına bağlanmaz; yalnızca Steam istemcisine oyun çalışma sinyali gönderir.
 
@@ -43,7 +47,7 @@
 
 ## Kaynak Koddan Kendin Derleme
 
-Tüm kaynak kodlar `src/` klasöründe açıktır. Gerekli üçüncü parti bağımlılıkları (`HtmlAgilityPack.dll`, `Steamworks.NET.dll`, `steam_api.dll` — ayrıntılar için `THIRD-PARTY-NOTICES.txt`) klasöre koyduktan sonra **`derle.bat`** dosyasına çift tıklayarak kendi `.exe` dosyanızı derleyebilirsiniz.
+Tüm kaynak kodlar `src/` klasöründe açıktır. Gerekli üçüncü parti bağımlılıkları (`HtmlAgilityPack.dll`, `Steamworks.NET.dll`, `steam_api.dll` — ayrıntılar için `THIRD-PARTY-NOTICES.txt`) proje klasörüne koyduktan sonra **`derle.bat`** dosyasına çift tıklayarak kendi tek parça `.exe` dosyanızı derleyebilirsiniz.
 
 ---
 
